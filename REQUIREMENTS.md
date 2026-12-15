@@ -1,143 +1,207 @@
-# Penrose Tile Game — Requirements Spec
+# Aperiodic Chess & Checkers — Requirements Spec
 
 ## Overview
 
-A two-page browser-based game built on a Penrose P2 tiling. Page 1 is a visual demo of the tiling and its graph. Page 2 is a two-player tactical game played on that graph, with an optional AI opponent.
+Two browser pages built on three non-square tilings:
+
+| Key  | Tiling | Tiles | Notes |
+|------|--------|-------|-------|
+| `zh` | **Zelená Hora**: regular pentagons + thin 36° rhombs | pentagon, thin rhomb | Replaces Penrose P1. Based on the 18th-century floor at the Pilgrimage Church of St John of Nepomuk, Zelená Hora (Czech Republic). Not a Penrose tiling. |
+| `p2` | **Penrose P2** | kite, dart | |
+| `p3` | **Penrose P3** | fat rhomb, thin rhomb | |
+
+- **`index.html`** is the tiling explorer: it shows the board graph and the lines pieces move along.
+- **`game.html`** plays **chess** or **checkers** on any of the three tilings, in two-player or vs-AI mode, with a rules sidebar that explains and draws how each rule converts.
 
 ---
 
-## Page 1 — Penrose Tiling Demo (`index.html`)
+## Shared controls (both pages)
 
-### Tiling Generation
-
-- Generate a Penrose P2 (kite and dart) tiling via recursive deflation, starting from a suitable initial configuration (e.g., a sun or ring of kites).
-- Perform enough deflation iterations to produce ~100–300 visible tiles filling the canvas.
-- Render tiles as SVG or Canvas 2D. Each tile should be clearly outlined; kites and darts must be visually distinguishable by fill color.
-- Center and scale the tiling to fit the viewport.
-- Tiling generation must be **seeded**: accept a seed string that deterministically produces the same tiling layout every time. Display the current seed and provide a "New Random Seed" button that regenerates with a new random seed and updates the URL hash (e.g. `#seed=abc123`) so the board is shareable.
-
-### Graph Construction
-
-- After tiling generation, build an adjacency graph where:
-  - **Nodes** = individual tiles
-  - **Edges** = tiles that share a full edge (not merely a vertex)
-- Edge-sharing detection: two tiles share an edge if they have exactly two vertices in common (within a suitable floating-point epsilon).
-- Store the graph as an adjacency list: `Map<tileId, Set<tileId>>`.
-
-### Demo Visualization
-
-- Clicking a tile highlights it and draws visible lines to all its edge-adjacent neighbors.
-- Display a small info panel showing: tile type (kite/dart), tile ID, and neighbor count.
+- **Tiling toggle:** Pentagons (ZH) / P2 / P3.
+- **Size slider:** about N tiles across a square board.
+  - Demo page: N = 4–30.
+  - Game page: N runs from the game's minimum to 20. The minimum is 8 for chess and 6 for checkers.
+- **Seed:**
+  - The seed sets which patch of the infinite tiling is used, its rotation, and the crop.
+  - It is shown on the page and has a **New seed** button.
+  - The URL hash stores the state, so links are shareable: `#seed=…&t=zh|p2|p3&n=…` (the game page adds `g=chess|checkers` and `ai=1`).
+- **Navigation:** each page links to the other, carrying the seed and tiling.
 
 ---
 
-## Page 2 — Two-Player Game (`game.html`)
+## Tiling generation (`tiling.js`)
 
-### Board Setup
+### Penrose P2 / P3
 
-- Reuse the same Penrose tiling and graph as Page 1, driven by the same seed system. The seed is shown and shareable via URL hash.
-- Place **Team A** (gold) and **Team B** (teal) pieces on the board at game start, spread across opposing regions of the tiling.
-- Each team starts with **4 pieces**, composed of a fixed mix of piece types (see Piece Types below).
+- Robinson-triangle deflation from a 10-triangle "sun".
+  - The triangles are pruned to a disk around a seeded window at each step, which keeps generation fast.
+- **P3** uses the standard rules (Preshing). Half-tiles pair along their base.
+- **P2** uses the kite/dart half-tile rules:
+  - `A(a,t,s) → A(s,P,t), A(s,P,Q), O(Q,a,P)`, where `P = a+(t−a)/φ` and `Q = a+(s−a)/φ²`.
+  - `O(r,h,w) → A(h,r,U), O(U,w,r)`, where `U = h+(w−h)/φ`.
+  - Half-tiles pair along their axis.
+- Half-tiles are merged **only with their true partner** across the pairing edge; unpaired halves at the patch edge are dropped.
+  - The old code merged halves across any shared edge, which produced malformed tiles. That was the original bug.
+- The window centre is far from the sun's centre (seeded), so different seeds give different-looking patches.
 
-### Piece Types
+### Zelená Hora (pentagons + thin rhombs)
 
-Each team has the same composition of three piece types, distinguished visually by icon or shape:
+- Growth by constraint, starting from a central pentagon. Placement is 5-fold symmetric, so the rosette centre matches the church floor.
+- The only allowed vertex configurations are:
+  - 3 pentagons + a rhomb's 36° tip;
+  - 2 pentagons + a rhomb's 144° corner.
+- Forced vertices are filled first. Overlaps are rejected with a convex SAT test.
+- The seeded window stays near the rosette.
 
-| Type    | Max Steps per Turn | Count per Team |
-|---------|--------------------|----------------|
-| Scout   | 3                  | 2              |
-| Soldier | 2                  | 1              |
-| Guard   | 1                  | 1              |
+### Board
 
-- A piece's max steps is its permanent attribute — it never changes.
-- On each turn, the player may move a piece **up to** its max steps (i.e. a Scout may move 1, 2, or 3; a Guard must move exactly 1).
+- A random rotation, then a square crop `[0,S]²` by tile centroid, keeping the largest edge-connected component.
+  - `S = N·√(average tile area)`, so N is roughly the number of tiles across.
+- **Graph:**
+  - Vertices are snapped together.
+  - Each tile stores:
+    - `en`: edge-neighbours (tiles sharing a full edge);
+    - `cn`: corner-only neighbours;
+    - `kn`: `en ∪ cn`.
+  - Each vertex stores its fan of tiles in angular order, and whether it is fully surrounded.
+- Each tile has a label point (the interior point farthest from its edges, because darts are concave) and an inradius, used for drawing pieces.
 
-### Turn Structure
+### Lines (straight-line movement)
 
-- **Strict alternating turns**: Team A moves one piece, then Team B, and so on.
-- Team A goes first.
-- On each turn, the active player selects one of their pieces, then selects a destination tile within range.
-- A piece must move each turn (no passing). A piece must move at least 1 step.
+Each tile has one line out through each edge ("rook lines") and one through each corner ("bishop lines"). Lines may branch, and the module returns them as a forest. How a line continues depends on the tiling:
 
-### Movement Rules
-
-- Movement follows graph adjacency: each step moves to an edge-adjacent tile.
-- Pieces may pass through occupied tiles (friendly or enemy) freely during a multi-step move.
-- The destination tile may be occupied.
-- Reachable tiles for a selected piece (all tiles 1–N steps away, where N = piece's max steps) must be highlighted on selection.
-
-### Capture Rules
-
-- **After each individual move**, check every piece on the board for capture.
-- A piece is captured if **strict majority** of its graph neighbors are occupied by enemy pieces.
-  - Strict majority = more than half of the tile's total neighbor count.
-  - Example: a tile with 4 neighbors is captured if 3 or more are enemy-occupied.
-  - Empty neighbors and friendly-occupied neighbors count against the majority threshold.
-- Captured pieces are immediately removed from the board.
-- Multiple pieces may be captured in the same post-move check.
-- The piece that just moved can itself be captured if the above condition is met.
-
-### Win Condition
-
-- The game ends when one team has zero pieces remaining.
-- Display a win banner with the winning team name and a "Play Again" button that resets to starting positions (same seed, same layout).
-
-### AI Opponent (Single-Player Mode)
-
-- A toggle at game start lets the player choose: **Two Player** (local hot-seat) or **vs AI** (player is Team A, AI is Team B).
-- The AI is a greedy bot that evaluates all legal moves and picks the one that maximizes the following priority, in order:
-  1. Moves that immediately capture one or more enemy pieces.
-  2. Moves that minimize the number of its own pieces that are capture-vulnerable after the move.
-  3. Moves that maximize the number of enemy pieces that will be capture-vulnerable after the move.
-  4. Random tiebreak among equally scored moves.
-- The AI takes its turn automatically after a short delay (~600ms) so the player can see what happened.
+| Tiling | Rook lines | Bishop lines |
+|--------|-----------|--------------|
+| ZH | **Through the middle.** A rhomb is crossed edge→opposite edge. A pentagon is crossed edge→opposite *corner*, and a pentagon's corner continues to its opposite edge. Past a corner, the line enters the tile directly across the fan; with two middle tiles it takes the one the direction points into. A corner joining only 3 tiles stops the line. | Same rule, starting through a corner. |
+| P2 | **Ruler-straight ray** from the label point through the edge midpoint, visiting every tile it crosses. A ray that grazes a corner snaps through it. | Ruler-straight ray through the corner. |
+| P3 | **Ribbons**: rhomb → opposite parallel edge (de Bruijn ribbons). Every rhomb sits on two ribbons, so a rook has 4 directions. | Ruler-straight ray through the corner. P3 corners often join only 3 tiles, so corner-to-corner chaining fails there. |
 
 ---
 
-## Tile Ownership Coloring
+## Page 1: Tiling explorer (`index.html`)
 
-- Each tile tracks the last team to occupy it (or neutral if never occupied).
-- Tiles gradually tint toward the last occupier's color (gold or teal) at low opacity, giving a visual territory feel.
-- Tint resets to neutral if the tile has been unoccupied for more than 5 turns.
-
----
-
-## Move History Log
-
-- A scrollable sidebar (or panel) displays a log of every move made in the current game.
-- Each entry shows: turn number, team, piece type, and destination tile ID.
-- Example: `T12 · Gold Scout → #247`
-- Captures are annotated inline: `T12 · Gold Scout → #247 (captured Teal Guard)`
-- The log auto-scrolls to the latest entry.
+- Shared controls, plus two checkboxes: **adjacency graph** and **lines from selected tile**.
+- Tile fill shows the tile type.
+- **Clicking a tile** highlights:
+  - the tile itself;
+  - its edge-neighbours and corner-neighbours, in different colours;
+  - its rook and bishop lines (green / blue / grey when a tile is on both).
+- **Info panel:**
+  - a description of the tiling and counts of each tile type;
+  - for the selected tile: type, ID, edge and corner neighbours, the tiles around each corner, knight targets, and rook and bishop reach;
+  - a colour key.
 
 ---
 
-## UI / UX
+## Page 2: Game (`game.html`)
 
-- **Tile highlighting states:**
-  - Selected piece: distinct highlight color
-  - Reachable destination tiles: a second highlight color
-  - Tiles that would result in immediate self-capture: optionally flagged with a warning tint (nice-to-have)
-- **Status bar**: whose turn it is, piece counts per team, and current seed.
-- **Capture animation**: briefly flash or fade out captured pieces before removal.
-- Navigation link between `index.html` and `game.html` on both pages.
+### Controls & status
+
+- Shared controls, plus:
+  - a **Game** toggle: Chess / Checkers;
+  - an **Opponent** select: Two players / AI (the AI plays Teal);
+  - a **Restart** button.
+- Changing tiling, size or seed builds a new board and starts a new game.
+- **Status line:** whose turn it is, a Check! warning, "AI thinking…", and piece counts.
+- Gold (Team A) starts at the bottom and moves first, upward. Teal (Team B) starts at the top.
+- **Rows:** a tile's row number is its edge-graph distance from that side's edge of the board. Each side's promotion zone is the opponent's row 0, tinted in the mover's colour.
+
+### Chess
+
+How each rule converts:
+
+| Piece | Rule |
+|-------|------|
+| King | One step onto any tile touching it (edge or corner). |
+| Rook | Slides along its rook lines. Stops at the first piece, and captures it if it is an enemy. |
+| Bishop | Slides along its bishop lines. |
+| Queen | Rook lines + bishop lines. |
+| Knight | Leaps to tiles exactly **2 king-steps** and **3 edge-steps** away. On a square board this gives exactly the knight's L. |
+| Pawn | **Push:** to an empty edge-neighbour within 60° of forward. If there is none, it may push to the most-forward neighbour, as long as that is within 85°. It may take a double step from its starting tile. **Capture:** onto a corner-neighbour within 60° of forward. **Promotion:** auto-queens on the far row. |
+
+- **Setup:**
+  - The board is split into 8 equal-width files. In each file, the back piece (R N B Q K B N R) takes the tile nearest its player's edge.
+  - Pawns fill every tile that touches the back row, so larger boards get more pawns.
+  - Both sides have the same number of pawns; the larger side drops its outermost pawns.
+  - If the king would start in check, it swaps with the nearest back piece.
+- **Standard check rules:** no move may leave your own king attacked. **Checkmate** wins.
+- **Draws:** stalemate, 50 moves (100 plies) without a capture or pawn move, threefold repetition, or insufficient material.
+- **Not included:** castling and en passant, because their geometry has no counterpart on an irregular board.
+- **AI:**
+  - Alpha-beta search to depth 2 (depth 1 when there are more than 45 legal moves), plus a capture quiescence search.
+  - Moves are ordered most-valuable-victim / least-valuable-attacker, and the root search stops after 2.5 s.
+  - The bishop's value adapts to the tiling: `B = clamp(3.25·(bishop reach / rook reach)/0.62, 1.8, 3.6)`, and `Q = 5 + B + 0.8`.
+
+### Checkers
+
+Pieces move across **edges**, as in Turkish draughts, not diagonals. Diagonals only exist because of the chessboard's 2-colouring, and these tilings cannot be 2-coloured, because some corners join three tiles.
+
+- **Man:**
+  - Steps to an empty edge-neighbour within 80° of forward.
+  - Captures by jumping an enemy on such a neighbour, along the straight line through the enemy's tile, to the empty tile beyond.
+- **King:** steps and jumps across any edge, one tile at a time.
+- **Captures** are compulsory and chain: the player may choose any capture sequence. Crowning ends the move.
+- **Setup:** each side fills its nearest `max(1, round(N/4))` rows, and both sides get the same number of men.
+- **End of game:**
+  - You lose with no pieces or no legal move.
+  - Draws: 80 plies without a capture or man move, or threefold repetition.
+- **AI:** negamax with alpha-beta to depth 3–4, plus a capture extension.
+
+### Board display
+
+- Tiles are coloured by type.
+- Highlights:
+  - the selected piece;
+  - legal targets (green) and captures (red-orange);
+  - a king in check (red);
+  - the last move (yellow outline, with a dashed path for multi-jumps).
+- Captured pieces flash and fade out.
+- Pieces are discs in their team colour (gold / teal) with chess glyphs; a crowned checkers king shows ♛.
+
+### Rules sidebar
+
+The sidebar has two tabs: **Rules** and **Move log**.
+
+**Rules tab:**
+- A title, and an explanation of how lines work on the current tiling.
+  - The text differs for chess and checkers: checkers explains jumps.
+- Chips for each topic:
+  - chess: Lines, K, Q, R, B, N, P;
+  - checkers: Lines, Man, King.
+- A **live diagram**:
+  - a zoomed view of the real board around a sample tile;
+  - it draws the chosen rule: lines, move targets, ghost enemies for jumps, and a forward arrow;
+  - clicking a tile in the diagram moves the sample, and selecting a piece on the board shows that piece's rule.
+- Text for the chosen topic, including live statistics: average rook and bishop reach, and the AI's bishop value.
+- The general game rules: setup, draws, and anything omitted.
+
+**Move log tab:**
+- Numbered moves with team, piece and destination, plus captures, check and mate.
+- It auto-scrolls to the latest move.
+
+### End of game
+
+A banner shows the winner, or the draw and its reason, with a **Play again** button. Play again keeps the same board.
 
 ---
 
-## Technical Constraints
+## Technical constraints
 
-- **Single-file HTML** per page (inline CSS and JS), or two HTML files in the same directory.
-- No build step, no npm — plain HTML/CSS/JS only.
-- No external dependencies except optionally one CDN-hosted library (e.g. D3 for SVG) if needed.
-- Must run correctly from `file://` or a simple static server.
-- Target: modern desktop Chrome/Firefox. Mobile not required.
-- Seed state stored in and read from `window.location.hash` so links are shareable.
+- Plain HTML/CSS/JS: no build step, no npm, no external dependencies.
+- Shared logic lives in two plain scripts loaded with `<script src>`. They also load as CommonJS modules in Node for testing.
+  - This is a deliberate change from the original single-file-per-page rule.
+- Must run from `file://` or any static server.
+- Target: modern desktop Chrome and Firefox. Mobile is not required.
+- Canvas 2D rendering, scaled for the screen's pixel density.
+- Generation must be deterministic for a given seed + tiling + size.
 
 ---
 
-## File Structure
+## File structure
 
 ```
-index.html    # Page 1: Penrose tiling demo
-game.html     # Page 2: Two-player / vs-AI game
+index.html    # Page 1: tiling explorer
+game.html     # Page 2: chess / checkers with rules sidebar
+tiling.js     # Tiling generation, board graph, lines, knight targets (window.Tiling)
+games.js      # Chess and Checkers engines + AIs (window.Games)
 ```

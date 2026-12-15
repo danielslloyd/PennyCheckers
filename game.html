@@ -2,725 +2,601 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>Penrose Checkers</title>
+<title>Penrose Chess &amp; Checkers</title>
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body { background: #1a1a2e; color: #eee; font-family: monospace; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
-header { position: relative; display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: #16213e; border-bottom: 1px solid #0f3460; flex-shrink: 0; flex-wrap: wrap; }
-header h1 { font-size: 1.1rem; color: #e94560; }
-#status-bar { font-size: 0.8rem; color: #ccc; }
-#status-bar .gold { color: #f0c040; }
-#status-bar .teal { color: #40c0c0; }
-#seed-display { font-size: 0.75rem; color: #888; }
-#seed-val { color: #f0e68c; }
-header a { color: #a8dadc; text-decoration: none; font-size: 0.8rem; margin-left: auto; }
+header { display: flex; align-items: center; gap: 10px; padding: 7px 12px; background: #16213e; border-bottom: 1px solid #0f3460; flex-shrink: 0; flex-wrap: wrap; }
+header h1 { font-size: 1.05rem; color: #e94560; white-space: nowrap; }
+header a { color: #a8dadc; text-decoration: none; font-size: 0.8rem; margin-left: auto; white-space: nowrap; }
 header a:hover { text-decoration: underline; }
-button { background: #0f3460; color: #eee; border: 1px solid #e94560; padding: 4px 10px; cursor: pointer; font-family: monospace; font-size: 0.8rem; border-radius: 3px; }
-button:hover { background: #e94560; }
+.ctl { display: flex; align-items: center; gap: 6px; font-size: 0.75rem; color: #9ab; }
+.seg { display: inline-flex; border: 1px solid #4a7ab5; border-radius: 4px; overflow: hidden; }
+.seg button { background: #0f3460; color: #cde; border: none; border-right: 1px solid #4a7ab5; padding: 4px 9px; font-family: monospace; font-size: 0.76rem; cursor: pointer; }
+.seg button:last-child { border-right: none; }
+.seg button:hover { background: #1c4a80; }
+.seg button.on { background: #e94560; color: #fff; }
+button.act { background: #0f3460; color: #eee; border: 1px solid #e94560; padding: 4px 10px; cursor: pointer; font-family: monospace; font-size: 0.76rem; border-radius: 3px; }
+button.act:hover { background: #e94560; }
+select { background: #0f3460; color: #eee; border: 1px solid #4a7ab5; padding: 3px 5px; font-family: monospace; font-size: 0.76rem; }
+input[type=range] { accent-color: #e94560; width: 100px; }
+#size-val { color: #f0e68c; min-width: 7.5em; }
+#seed-val { color: #f0e68c; }
+#statusline { display: flex; gap: 18px; align-items: center; padding: 5px 14px; background: #121a33; border-bottom: 1px solid #0f3460; font-size: 0.82rem; flex-shrink: 0; }
+#statusline .gold { color: #f0c040; } #statusline .teal { color: #40c0c0; }
+#turn { font-weight: bold; }
+#checkflag { color: #ff5a6e; font-weight: bold; }
+#thinking { color: #889; }
 main { display: flex; flex: 1; overflow: hidden; }
-#canvas-wrap { flex: 1; position: relative; }
-canvas { display: block; }
-#sidebar { width: 220px; background: #16213e; border-left: 1px solid #0f3460; display: flex; flex-direction: column; flex-shrink: 0; }
-#sidebar h2 { font-size: 0.85rem; color: #a8dadc; padding: 8px 10px; border-bottom: 1px solid #0f3460; }
-#log { flex: 1; overflow-y: auto; padding: 6px 8px; font-size: 0.72rem; line-height: 1.7; }
-#log .gold { color: #f0c040; }
-#log .teal { color: #40c0c0; }
-#log .capture { color: #e94560; font-size: 0.68rem; }
-#win-banner { display: none; position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.75); align-items: center; justify-content: center; flex-direction: column; gap: 16px; z-index: 10; }
-#win-banner.show { display: flex; }
-#win-banner h2 { font-size: 2rem; }
-#win-banner.gold-win h2 { color: #f0c040; }
-#win-banner.teal-win h2 { color: #40c0c0; }
-#setup-modal { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.85); display: flex; align-items: center; justify-content: center; z-index: 20; }
-#setup-box { background: #16213e; border: 1px solid #0f3460; padding: 28px 36px; text-align: center; }
-#setup-box h2 { color: #a8dadc; margin-bottom: 16px; }
-#setup-box label { display: block; margin: 8px 0; cursor: pointer; }
-#setup-box .btn-row { display: flex; gap: 12px; justify-content: center; margin-top: 20px; }
-#setup-box button { font-size: 1rem; padding: 8px 20px; }
-/* Settings panel */
-#settings-panel {
-  display: none; position: absolute; top: 100%; right: 0;
-  background: #16213e; border: 1px solid #0f3460; border-top: none;
-  padding: 14px 18px; z-index: 100; min-width: 240px;
-  box-shadow: 0 4px 16px rgba(0,0,0,0.5);
-}
-#settings-panel.open { display: block; }
-#settings-panel h3 { color: #a8dadc; font-size: 0.85rem; margin-bottom: 10px; border-bottom: 1px solid #0f3460; padding-bottom: 6px; }
-.setting-row { display: flex; align-items: center; justify-content: space-between; margin: 8px 0; font-size: 0.8rem; gap: 12px; }
-.setting-row label { color: #ccc; white-space: nowrap; }
-.setting-row select { background: #0f3460; color: #eee; border: 1px solid #4a7ab5; padding: 3px 6px; font-family: monospace; font-size: 0.78rem; cursor: pointer; }
-.setting-row input[type=checkbox] { cursor: pointer; accent-color: #e94560; width: 14px; height: 14px; }
-.setting-note { color: #888; font-size: 0.72rem; margin-top: 4px; }
+#canvas-wrap { flex: 1; position: relative; min-width: 0; }
+#canvas { display: block; }
+#sidebar { width: 380px; background: #16213e; border-left: 1px solid #0f3460; display: flex; flex-direction: column; flex-shrink: 0; }
+#tabs { display: flex; border-bottom: 1px solid #0f3460; }
+#tabs button { flex: 1; background: none; border: none; color: #8ab; padding: 8px; font-family: monospace; font-size: 0.85rem; cursor: pointer; border-bottom: 2px solid transparent; }
+#tabs button.on { color: #a8dadc; border-bottom-color: #e94560; }
+.pane { flex: 1; overflow-y: auto; padding: 10px 12px; display: none; font-size: 0.76rem; line-height: 1.55; color: #cdd; }
+.pane.on { display: block; }
+.pane h3 { color: #a8dadc; font-size: 0.82rem; margin: 12px 0 5px; }
+.pane h3:first-child { margin-top: 0; }
+.pane p { margin: 4px 0; }
+.pane .muted { color: #889; }
+.pane b { color: #f0e68c; font-weight: normal; }
+#diagram-wrap { background: #121a33; border: 1px solid #0f3460; border-radius: 4px; padding: 6px; margin-top: 6px; }
+#diagram { display: block; width: 100%; height: 270px; cursor: pointer; }
+#legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.7rem; color: #aab; margin-top: 4px; }
+#legend span i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+#chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0 2px; }
+#chips button { background: #0f3460; color: #cde; border: 1px solid #4a7ab5; border-radius: 12px; padding: 2px 10px; font-family: monospace; font-size: 0.78rem; cursor: pointer; }
+#chips button.on { background: #e94560; border-color: #e94560; color: #fff; }
+#item-text { margin-top: 8px; min-height: 4.5em; }
+#log { font-size: 0.74rem; line-height: 1.7; }
+#log .gold { color: #f0c040; } #log .teal { color: #40c0c0; }
+#log .note { color: #e94560; }
+#banner { display: none; position: absolute; inset: 0; background: rgba(0,0,0,0.72); align-items: center; justify-content: center; flex-direction: column; gap: 14px; z-index: 10; }
+#banner.show { display: flex; }
+#banner h2 { font-size: 2rem; }
+#banner p { color: #bbc; }
+#banner .btns { display: flex; gap: 10px; }
 </style>
 </head>
 <body>
 <header>
-  <h1>Penrose Checkers</h1>
-  <span id="status-bar">—</span>
-  <span id="seed-display">Seed: <span id="seed-val"></span></span>
-  <button id="btn-new-seed">New Seed</button>
-  <button id="btn-settings">⚙ Settings</button>
-  <a href="index.html">← Demo</a>
-
-  <div id="settings-panel">
-    <h3>Settings</h3>
-    <div class="setting-row">
-      <label for="sel-iters">Tile density</label>
-      <select id="sel-iters">
-        <option value="3">~200 tiles</option>
-        <option value="4">~550 tiles</option>
-        <option value="5">~1500 tiles</option>
-        <option value="6" selected>~3800 tiles</option>
-      </select>
-    </div>
-    <div class="setting-row">
-      <label for="sel-pieces">Pieces per side</label>
-      <select id="sel-pieces">
-        <option value="4">4</option>
-        <option value="6">6</option>
-        <option value="8" selected>8</option>
-        <option value="12">12</option>
-        <option value="16">16</option>
-      </select>
-    </div>
-    <div class="setting-note">Takes effect on next new game.</div>
-    <div class="setting-row" style="margin-top:10px;">
-      <label for="chk-graph">Show adjacency graph</label>
-      <input type="checkbox" id="chk-graph">
-    </div>
-  </div>
+  <h1>Penrose Chess &amp; Checkers</h1>
+  <div class="ctl">Tiling <span class="seg" id="seg-tiling">
+    <button data-v="zh" title="Pentagons and thin rhombs, as on the Zelená Hora church floor">Pentagons</button>
+    <button data-v="p2" title="Penrose P2: kites and darts">P2</button>
+    <button data-v="p3" title="Penrose P3: thin and fat rhombs">P3</button>
+  </span></div>
+  <div class="ctl">Game <span class="seg" id="seg-game">
+    <button data-v="chess">Chess</button>
+    <button data-v="checkers">Checkers</button>
+  </span></div>
+  <div class="ctl">Size <input type="range" id="size" min="6" max="20" step="1" value="10"> <span id="size-val"></span></div>
+  <div class="ctl">Opponent <select id="opp"><option value="human">Two players</option><option value="ai">AI (Teal)</option></select></div>
+  <div class="ctl">Seed <span id="seed-val"></span></div>
+  <button class="act" id="btn-seed">New seed</button>
+  <button class="act" id="btn-restart">Restart</button>
+  <a href="index.html" id="demo-link">← Tilings</a>
 </header>
+<div id="statusline">
+  <span id="turn"></span><span id="checkflag"></span><span id="thinking"></span>
+  <span><span class="gold" id="cnt-a"></span> &nbsp; <span class="teal" id="cnt-b"></span></span>
+</div>
 <main>
   <div id="canvas-wrap">
     <canvas id="canvas"></canvas>
-    <div id="win-banner">
-      <h2 id="win-text"></h2>
-      <button id="btn-play-again">Play Again</button>
-    </div>
-    <div id="setup-modal">
-      <div id="setup-box">
-        <h2>Penrose Checkers</h2>
-        <p style="margin-bottom:14px;color:#aaa;font-size:0.85rem">Choose game mode:</p>
-        <label><input type="radio" name="mode" value="2p" checked> Two Player (hot-seat)</label>
-        <label><input type="radio" name="mode" value="ai"> vs AI (you play Gold)</label>
-        <div class="btn-row">
-          <button id="btn-start">Start Game</button>
-        </div>
-      </div>
+    <div id="banner">
+      <h2 id="banner-title"></h2>
+      <p id="banner-reason"></p>
+      <div class="btns"><button class="act" id="btn-again">Play again</button><button class="act" id="btn-seed2">New seed</button></div>
     </div>
   </div>
   <div id="sidebar">
-    <h2>Move Log</h2>
-    <div id="log"></div>
+    <div id="tabs"><button data-tab="rules" class="on">Rules</button><button data-tab="log">Move log</button></div>
+    <div class="pane on" id="pane-rules">
+      <h3 id="rules-title"></h3>
+      <p id="tiling-text"></p>
+      <div id="chips"></div>
+      <div id="diagram-wrap"><canvas id="diagram"></canvas><div id="legend"></div></div>
+      <div id="item-text"></div>
+      <h3>Game rules</h3>
+      <div id="general-text"></div>
+    </div>
+    <div class="pane" id="pane-log"><div id="log"></div></div>
   </div>
 </main>
 
+<script src="tiling.js"></script>
+<script src="games.js"></script>
 <script>
-// ══════════════════════════════════════════════════════
-//  Tiling — Penrose P2 via Robinson triangle deflation
-// ══════════════════════════════════════════════════════
-const PHI = (1 + Math.sqrt(5)) / 2;
-function add(a,b){ return {x:a.x+b.x, y:a.y+b.y}; }
-function sub(a,b){ return {x:a.x-b.x, y:a.y-b.y}; }
-function scale(v,s){ return {x:v.x*s, y:v.y*s}; }
+'use strict';
+// ══════════════════════════════════════════════════════════════════════════════
+//  State
+// ══════════════════════════════════════════════════════════════════════════════
+const S = {
+  tiling: 'p3', game: 'chess', size: 10, seed: null, opp: 'human',
+  board: null, g: null, sel: null, targets: [], lastMove: null,
+  flash: null, aiBusy: false, view: null, demoItem: 'lines', demoTile: null,
+};
+const TILE_FILL = { pent: '#2d4a7a', kite: '#2d4a7a', fat: '#2d4a7a', rhomb: '#4b3170', dart: '#4b3170', thin: '#4b3170' };
+const TILE_STROKE = '#6a86b8';
+const TEAM_COLOR = { A: '#f0c040', B: '#40c0c0' };
+const C = { sel: '#e94560', move: 'rgba(120,235,80,0.75)', cap: 'rgba(255,90,60,0.85)', last: '#f0e68c',
+            rook: 'rgba(60,200,150,0.85)', bishop: 'rgba(60,150,255,0.85)', both: 'rgba(200,200,220,0.85)',
+            knight: 'rgba(255,160,40,0.9)', king: 'rgba(120,235,80,0.75)', ghost: 'rgba(64,192,192,0.55)', promo: 'rgba(240,230,140,0.16)' };
 
-function deflate(tiles) {
-  const next = [];
-  for (const t of tiles) {
-    const [A, B, C] = t.pts;
-    if (t.type === 'kite') {
-      // Acute half-kite (36-72-72): produces 1 kite + 1 dart.
-      const P = add(A, scale(sub(B, A), 1/PHI));
-      next.push({type:'kite', pts:[C, P, B]});
-      next.push({type:'dart', pts:[P, C, A]});
-    } else {
-      // Obtuse half-dart (108-36-36): produces 2 darts + 1 kite.
-      const Q = add(B, scale(sub(A, B), 1/PHI));
-      const R = add(B, scale(sub(C, B), 1/PHI));
-      next.push({type:'dart', pts:[R, C, A]});
-      next.push({type:'dart', pts:[Q, R, B]});
-      next.push({type:'kite', pts:[R, Q, A]});
-    }
-  }
-  return next;
+const $ = id => document.getElementById(id);
+const canvas = $('canvas'), ctx = canvas.getContext('2d');
+const dcan = $('diagram'), dctx = dcan.getContext('2d');
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  Setup / URL hash
+// ══════════════════════════════════════════════════════════════════════════════
+function readHash() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get('t') && Tiling.KINDS[h.get('t')]) S.tiling = h.get('t');
+  if (h.get('g') === 'chess' || h.get('g') === 'checkers') S.game = h.get('g');
+  if (h.get('n')) S.size = Math.max(6, Math.min(20, parseInt(h.get('n'), 10) || 10));
+  if (h.get('ai') === '1') S.opp = 'ai';
+  S.seed = h.get('seed') || Math.random().toString(36).slice(2, 8);
+}
+function writeHash() {
+  const h = new URLSearchParams({ seed: S.seed, t: S.tiling, g: S.game, n: S.size });
+  if (S.opp === 'ai') h.set('ai', '1');
+  history.replaceState(null, '', '#' + h.toString());
+  $('demo-link').href = 'index.html#' + new URLSearchParams({ seed: S.seed, t: S.tiling, n: S.size });
+}
+function minSize() { return S.game === 'chess' ? Games.Chess.minSize() : Games.Checkers.minSize(); }
+
+function newGame(rebuildBoard) {
+  S.size = Math.max(S.size, minSize());
+  if (rebuildBoard || !S.board) S.board = Tiling.makeBoard({ kind: S.tiling, size: S.size, seed: S.seed });
+  S.g = Games.create(S.game, S.board);
+  S.sel = null; S.targets = []; S.lastMove = null; S.flash = null; S.aiBusy = false;
+  S.demoTile = null; S.demoTeam = 'A';
+  $('log').innerHTML = '';
+  $('banner').className = '';
+  syncControls();
+  writeHash();
+  layout();
+  renderRules();
+  updateStatus();
+}
+function syncControls() {
+  for (const b of $('seg-tiling').children) b.classList.toggle('on', b.dataset.v === S.tiling);
+  for (const b of $('seg-game').children) b.classList.toggle('on', b.dataset.v === S.game);
+  $('size').min = minSize();
+  $('size').value = S.size;
+  $('size-val').textContent = `${S.size} · ${S.board ? S.board.tiles.length : '?'} tiles`;
+  $('opp').value = S.opp;
+  $('seed-val').textContent = S.seed;
 }
 
-// Sun = 10 half-kite triangles. Adjacent pairs alternate B/C ordering
-// so each pair subdivides toward their shared outer vertex.
-function makeSun() {
-  const tiles = [];
-  for (let i = 0; i < 10; i++) {
-    const a1 = i * 2 * Math.PI / 10;
-    const a2 = (i + 1) * 2 * Math.PI / 10;
-    let B = {x: Math.cos(a1), y: Math.sin(a1)};
-    let C = {x: Math.cos(a2), y: Math.sin(a2)};
-    if (i % 2 === 0) { const tmp = B; B = C; C = tmp; }
-    tiles.push({type:'kite', pts:[{x:0,y:0}, B, C]});
+// ══════════════════════════════════════════════════════════════════════════════
+//  Drawing
+// ══════════════════════════════════════════════════════════════════════════════
+function fitView(W, H, minX, minY, maxX, maxY, pad) {
+  const s = Math.min((W - 2 * pad) / (maxX - minX), (H - 2 * pad) / (maxY - minY));
+  return { s, ox: (W - (maxX - minX) * s) / 2 - minX * s, oy: (H - (maxY - minY) * s) / 2 - minY * s };
+}
+const toScr = (v, p) => ({ x: p.x * v.s + v.ox, y: p.y * v.s + v.oy });
+function tracePath(c, v, t) {
+  c.beginPath();
+  t.pts.forEach((p, i) => { const q = toScr(v, p); i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y); });
+  c.closePath();
+}
+function pieceRadius(t, v) { const cell = S.board.cell; return Math.max(0.32 * cell, Math.min(t.lr * 1.1, 0.4 * cell)) * v.s; }
+function drawPiece(c, v, t, p, alpha) {
+  const q = toScr(v, t.lp), r = pieceRadius(t, v);
+  c.globalAlpha = alpha == null ? 1 : alpha;
+  c.beginPath(); c.arc(q.x, q.y, r, 0, Math.PI * 2);
+  c.fillStyle = TEAM_COLOR[p.team]; c.fill();
+  c.lineWidth = Math.max(1, r * 0.09); c.strokeStyle = p.team === 'A' ? '#fff6d0' : '#d0ffff'; c.stroke();
+  const glyph = S.g.glyph(p);
+  if (glyph) {
+    c.fillStyle = '#141420';
+    c.font = `${Math.round(r * 1.45)}px "Segoe UI Symbol","DejaVu Sans","Noto Sans Symbols2",serif`;
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(glyph, q.x, q.y + r * 0.08);
+  } else if (S.game === 'checkers') {
+    c.beginPath(); c.arc(q.x, q.y, r * 0.6, 0, Math.PI * 2);
+    c.strokeStyle = 'rgba(0,0,0,0.35)'; c.lineWidth = Math.max(1, r * 0.1); c.stroke();
   }
-  return tiles;
+  c.globalAlpha = 1;
 }
 
-function mergeTiling(halfTiles) {
-  const EPS5 = 1e-5;
-  function eKey(p,q) {
-    const [a,b] = p.x < q.x || (Math.abs(p.x-q.x)<EPS5 && p.y<q.y) ? [p,q] : [q,p];
-    return `${a.x.toFixed(5)},${a.y.toFixed(5)}|${b.x.toFixed(5)},${b.y.toFixed(5)}`;
-  }
-  const edgeMap = new Map();
-  for (const t of halfTiles) {
-    for (let i = 0; i < t.pts.length; i++) {
-      const key = eKey(t.pts[i], t.pts[(i+1)%t.pts.length]);
-      if (!edgeMap.has(key)) edgeMap.set(key, []);
-      edgeMap.get(key).push({id: t.id, vi: i, vj: (i+1)%t.pts.length});
-    }
-  }
-  const used = new Set();
-  const result = [];
-  for (const entries of edgeMap.values()) {
-    if (entries.length !== 2) continue;
-    const [e0, e1] = entries;
-    const t0 = halfTiles[e0.id], t1 = halfTiles[e1.id];
-    if (t0.type !== t1.type || used.has(t0.id) || used.has(t1.id)) continue;
-    const u0i = 3 - e0.vi - e0.vj;
-    const u1i = 3 - e1.vi - e1.vj;
-    const u0 = t0.pts[u0i], u1 = t1.pts[u1i];
-    const s0 = t0.pts[(u0i+1)%3], s1 = t0.pts[(u0i+2)%3];
-    result.push({type: t0.type, pts: [u0, s0, u1, s1]});
-    used.add(t0.id); used.add(t1.id);
-  }
-  for (const t of halfTiles) {
-    if (!used.has(t.id)) result.push({type:t.type, pts:t.pts});
-  }
-  return result;
+function layout() {
+  const wrap = $('canvas-wrap'), dpr = window.devicePixelRatio || 1;
+  const W = wrap.clientWidth, H = wrap.clientHeight;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const t of S.board.tiles) for (const p of t.pts) { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y); }
+  S.view = fitView(W, H, minX, minY, maxX, maxY, 16);
+  const dw = dcan.clientWidth, dh = dcan.clientHeight;
+  dcan.width = dw * dpr; dcan.height = dh * dpr;
+  dctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  draw();
+  drawDiagram();
 }
 
-function generateTiling(iters) {
-  let tiles = makeSun();
-  for (let i = 0; i < iters; i++) tiles = deflate(tiles);
-  tiles.forEach((t,i) => t.id = i);
-  tiles = mergeTiling(tiles);
-  tiles.forEach((t,i) => t.id = i);
-  return tiles;
-}
-
-const EPS = 1e-6;
-function buildGraph(tiles) {
-  function edgeKey(p,q) {
-    const [a,b] = p.x < q.x || (Math.abs(p.x-q.x)<EPS && p.y<q.y) ? [p,q] : [q,p];
-    return `${a.x.toFixed(5)},${a.y.toFixed(5)}|${b.x.toFixed(5)},${b.y.toFixed(5)}`;
+function draw() {
+  const b = S.board, g = S.g, v = S.view;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const tgt = new Map(S.targets.map(m => [m.to, m]));
+  const st = g.status();
+  const checkTile = st.check && g.king ? g.king[st.turn] : -1;
+  const promoA = g.g.promo.A, promoB = g.g.promo.B;
+  for (const t of b.tiles) {
+    tracePath(ctx, v, t);
+    ctx.fillStyle = TILE_FILL[t.type]; ctx.fill();
+    if (promoA.has(t.id)) { ctx.fillStyle = 'rgba(240,192,64,0.13)'; ctx.fill(); }
+    else if (promoB.has(t.id)) { ctx.fillStyle = 'rgba(64,192,192,0.13)'; ctx.fill(); }
+    if (t.id === S.sel) { ctx.fillStyle = C.sel; ctx.fill(); }
+    else if (tgt.has(t.id)) { const m = tgt.get(t.id); ctx.fillStyle = (m.cap != null || (m.caps && m.caps.length)) ? C.cap : C.move; ctx.fill(); }
+    if (t.id === checkTile) { ctx.fillStyle = 'rgba(255,40,60,0.55)'; ctx.fill(); }
+    ctx.strokeStyle = TILE_STROKE; ctx.lineWidth = 0.7; ctx.stroke();
   }
-  const edgeMap = new Map();
-  for (const t of tiles) {
-    const pts = t.pts;
-    for (let i = 0; i < pts.length; i++) {
-      const key = edgeKey(pts[i], pts[(i+1)%pts.length]);
-      if (!edgeMap.has(key)) edgeMap.set(key, []);
-      edgeMap.get(key).push(t.id);
-    }
-  }
-  const adj = new Map();
-  for (const t of tiles) adj.set(t.id, new Set());
-  for (const ids of edgeMap.values()) {
-    if (ids.length === 2) {
-      adj.get(ids[0]).add(ids[1]);
-      adj.get(ids[1]).add(ids[0]);
-    }
-  }
-  return adj;
-}
-
-// ══════════════════════════════════════════════════════
-//  Helpers
-// ══════════════════════════════════════════════════════
-function centroid(pts){ return {x:pts.reduce((s,p)=>s+p.x,0)/pts.length, y:pts.reduce((s,p)=>s+p.y,0)/pts.length}; }
-// Ray-casting hit-test — works for triangles, quads, and concave polygons (darts).
-function pointInPoly(px,py,pts) {
-  let inside = false;
-  for (let i=0, j=pts.length-1; i<pts.length; j=i++) {
-    const xi=pts[i].x, yi=pts[i].y, xj=pts[j].x, yj=pts[j].y;
-    if (((yi>py) !== (yj>py)) && (px < (xj-xi)*(py-yi)/(yj-yi)+xi)) inside = !inside;
-  }
-  return inside;
-}
-// Minimum distance from centroid to any edge — works as "inradius" for any polygon.
-function tileRadius(pts) {
-  const c = centroid(pts);
-  let minD = Infinity;
-  for (let i = 0; i < pts.length; i++) {
-    const A=pts[i], B=pts[(i+1)%pts.length];
-    const dx=B.x-A.x, dy=B.y-A.y, lenSq=dx*dx+dy*dy;
-    if (lenSq < 1e-12) continue;
-    const t = Math.max(0, Math.min(1, ((c.x-A.x)*dx+(c.y-A.y)*dy)/lenSq));
-    minD = Math.min(minD, Math.hypot(c.x-A.x-t*dx, c.y-A.y-t*dy));
-  }
-  return isFinite(minD) ? minD : 0;
-}
-
-// ══════════════════════════════════════════════════════
-//  Game state
-// ══════════════════════════════════════════════════════
-let canvas, ctx, tiles, adj, transform;
-let pieces = [];
-let currentTeam = 'A';
-let selectedPieceId = null;
-let reachable = new Set();
-let gameMode = '2p';
-let gameOver = false;
-let aiThinking = false;
-let tileOwnership = new Map();
-let currentTurn = 1;
-let deflateIters = 6;
-let showGraph = false;
-let piecesPerSide = 8;
-
-// Build piece roster: ~half Scouts, ~quarter Soldiers, ~quarter Guards.
-function makePieceTypes(n) {
-  const scouts   = Math.max(1, Math.round(n * 0.5));
-  const soldiers = Math.max(1, Math.round(n * 0.25));
-  const guards   = Math.max(1, n - scouts - soldiers);
-  const types = [];
-  for (let i=0;i<scouts;i++)   types.push({type:'Scout',   steps:3});
-  for (let i=0;i<soldiers;i++) types.push({type:'Soldier', steps:2});
-  for (let i=0;i<guards;i++)   types.push({type:'Guard',   steps:1});
-  return types;
-}
-
-function teamColor(team){ return team==='A' ? '#f0c040' : '#40c0c0'; }
-function teamName(team){ return team==='A' ? 'Gold' : 'Teal'; }
-function teamClass(team){ return team==='A' ? 'gold' : 'teal'; }
-
-// ── Piece placement ───────────────────────────────────
-function placePieces() {
-  const tileList = tiles.filter(t => adj.get(t.id) && adj.get(t.id).size >= 1);
-  const withCx = tileList.map(t => ({t, cx:centroid(t.pts).x}));
-  withCx.sort((a,b)=>a.cx-b.cx);
-  const n = withCx.length;
-  const aPool = withCx.slice(0, Math.floor(n*0.25)).map(x=>x.t);
-  const bPool = withCx.slice(Math.floor(n*0.75)).map(x=>x.t);
-
-  function pickSpread(pool, count) {
-    const step = Math.floor(pool.length / (count+1));
-    const ids = [];
-    for (let i=0;i<count;i++) ids.push(pool[step*(i+1)].id);
-    return ids;
-  }
-
-  const pieceTypes = makePieceTypes(piecesPerSide);
-  const aTiles = pickSpread(aPool, pieceTypes.length);
-  const bTiles = pickSpread(bPool, pieceTypes.length);
-
-  pieces = [];
-  let pid = 0;
-  pieceTypes.forEach((p,i) => {
-    pieces.push({id:pid++, team:'A', type:p.type, steps:p.steps, tileId:aTiles[i], captured:false, captureFlash:0});
-  });
-  pieceTypes.forEach((p,i) => {
-    pieces.push({id:pid++, team:'B', type:p.type, steps:p.steps, tileId:bTiles[i], captured:false, captureFlash:0});
-  });
-  tileOwnership.clear();
-  currentTurn = 1;
-}
-
-// ── BFS reachable ─────────────────────────────────────
-function getReachable(tileId, maxSteps) {
-  const visited = new Map();
-  visited.set(tileId, 0);
-  const queue = [tileId];
-  const result = new Set();
-  while (queue.length) {
-    const cur = queue.shift();
-    const dist = visited.get(cur);
-    if (dist >= maxSteps) continue;
-    for (const nb of adj.get(cur)) {
-      if (!visited.has(nb)) {
-        visited.set(nb, dist+1);
-        queue.push(nb);
-        result.add(nb);
-      }
-    }
-  }
-  result.delete(tileId);
-  return result;
-}
-
-// ── Move execution (collision capture: landing on an enemy removes it) ────────
-function executeMove(piece, destTileId) {
-  // Capture any enemy pieces already on the destination tile
-  const captured = pieces.filter(q => !q.captured && q.team !== piece.team && q.tileId === destTileId);
-  const captureDesc = [];
-  for (const cp of captured) {
-    cp.captured = true;
-    cp.captureFlash = Date.now();
-    captureDesc.push(`${teamName(cp.team)} ${cp.type}`);
-  }
-
-  piece.tileId = destTileId;
-  tileOwnership.set(destTileId, {team: piece.team, turnSet: currentTurn});
-
-  let entry = `T${currentTurn} · <span class="${teamClass(piece.team)}">${teamName(piece.team)} ${piece.type}</span> → #${destTileId}`;
-  if (captureDesc.length) entry += `<br><span class="capture"> ✕ ${captureDesc.join(', ')}</span>`;
-  logEntry(entry);
-
-  for (const [tid, ow] of tileOwnership) {
-    if (currentTurn - ow.turnSet > 5) tileOwnership.delete(tid);
-  }
-  currentTurn++;
-
-  const aAlive = pieces.filter(p=>!p.captured&&p.team==='A').length;
-  const bAlive = pieces.filter(p=>!p.captured&&p.team==='B').length;
-  if (aAlive===0||bAlive===0) {
-    setTimeout(()=>showWin(aAlive===0?'B':'A'), 300);
-    gameOver = true;
-  }
-  return captured.length;
-}
-
-function showWin(team) {
-  const banner = document.getElementById('win-banner');
-  banner.className = 'show ' + (team==='A'?'gold-win':'teal-win');
-  document.getElementById('win-text').textContent = teamName(team) + ' Wins!';
-}
-
-// ── AI ────────────────────────────────────────────────
-function evalMove(piece, destId) {
-  const origTile = piece.tileId;
-  // Immediate captures: enemies sitting on destination
-  const capEnemy = pieces.filter(q => !q.captured && q.team !== piece.team && q.tileId === destId).length;
-  // Simulate move to evaluate resulting board
-  piece.tileId = destId;
-  // Pieces of ours adjacent to an enemy (threatened — enemy can land on us next turn)
-  const ownVuln = pieces.filter(p=>!p.captured&&p.team==='B').filter(p=>{
-    const nb=adj.get(p.tileId); if(!nb) return false;
-    return [...nb].some(nid=>pieces.find(q=>!q.captured&&q.team==='A'&&q.tileId===nid));
-  }).length;
-  // Enemy pieces adjacent to one of ours (we can threaten them next turn)
-  const enVuln = pieces.filter(p=>!p.captured&&p.team==='A').filter(p=>{
-    const nb=adj.get(p.tileId); if(!nb) return false;
-    return [...nb].some(nid=>pieces.find(q=>!q.captured&&q.team==='B'&&q.tileId===nid));
-  }).length;
-  piece.tileId = origTile;
-  return {capEnemy, ownVuln, enVuln};
-}
-
-function aiTurn() {
-  const myPieces = pieces.filter(p=>!p.captured&&p.team==='B');
-  let best = null, bestScore = null;
-  for (const p of myPieces) {
-    const reach = getReachable(p.tileId, p.steps);
-    for (const dest of reach) {
-      const sc = evalMove(p, dest);
-      if (!bestScore ||
-          sc.capEnemy > bestScore.capEnemy ||
-          (sc.capEnemy===bestScore.capEnemy && sc.ownVuln < bestScore.ownVuln) ||
-          (sc.capEnemy===bestScore.capEnemy && sc.ownVuln===bestScore.ownVuln && sc.enVuln > bestScore.enVuln)) {
-        best = {piece:p, dest};
-        bestScore = sc;
-      }
-    }
-  }
-  if (best) {
-    executeMove(best.piece, best.dest);
-    currentTeam = 'A';
-    selectedPieceId = null;
-    reachable = new Set();
-    aiThinking = false;
-    updateStatus();
-    drawBoard();
-  }
-}
-
-// ── Input handling ────────────────────────────────────
-function handleClick(sx, sy) {
-  if (gameOver || aiThinking) return;
-  if (gameMode === 'ai' && currentTeam === 'B') return;
-
-  const wp = screenToWorld({x:sx,y:sy});
-  let clickedTile = null;
-  for (let i=tiles.length-1;i>=0;i--) {
-    if (pointInPoly(wp.x,wp.y,tiles[i].pts)) { clickedTile=tiles[i]; break; }
-  }
-  if (!clickedTile) return;
-  const tid = clickedTile.id;
-
-  if (selectedPieceId !== null && reachable.has(tid)) {
-    const p = pieces.find(q=>q.id===selectedPieceId);
-    executeMove(p, tid);
-    selectedPieceId = null;
-    reachable = new Set();
-    if (!gameOver) {
-      currentTeam = currentTeam==='A'?'B':'A';
-      updateStatus();
-      if (gameMode==='ai' && currentTeam==='B') {
-        aiThinking = true;
-        setTimeout(aiTurn, 600);
-      }
-    }
-    drawBoard();
-    return;
-  }
-
-  const clicked = pieces.find(p=>!p.captured&&p.tileId===tid&&p.team===currentTeam);
-  if (clicked) {
-    selectedPieceId = clicked.id;
-    reachable = getReachable(tid, clicked.steps);
-    drawBoard();
-    return;
-  }
-
-  selectedPieceId = null;
-  reachable = new Set();
-  drawBoard();
-}
-
-// ── Drawing ───────────────────────────────────────────
-function computeTransform(W,H) {
-  let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
-  for (const t of tiles) for (const p of t.pts) {
-    minX=Math.min(minX,p.x); maxX=Math.max(maxX,p.x);
-    minY=Math.min(minY,p.y); maxY=Math.max(maxY,p.y);
-  }
-  const pad=30, sx=(W-2*pad)/(maxX-minX), sy=(H-2*pad)/(maxY-minY);
-  const s=Math.min(sx,sy);
-  return {s, ox:pad+((W-2*pad)-(maxX-minX)*s)/2-minX*s,
-             oy:pad+((H-2*pad)-(maxY-minY)*s)/2-minY*s};
-}
-function worldToScreen(p){ return {x:p.x*transform.s+transform.ox, y:p.y*transform.s+transform.oy}; }
-function screenToWorld(p){ return {x:(p.x-transform.ox)/transform.s, y:(p.y-transform.oy)/transform.s}; }
-
-function tileBaseFill(t) {
-  const ow = tileOwnership.get(t.id);
-  if (!ow) return t.type==='kite'?'#2d4a7a':'#3d2a5a';
-  const base = t.type==='kite'?[45,74,122]:[61,42,90];
-  const tint = ow.team==='A'?[240,192,64]:[64,192,192];
-  const a=0.25;
-  return `rgb(${Math.round(base[0]*(1-a)+tint[0]*a)},${Math.round(base[1]*(1-a)+tint[1]*a)},${Math.round(base[2]*(1-a)+tint[2]*a)})`;
-}
-
-function drawBoard() {
-  const W=canvas.width, H=canvas.height;
-  ctx.clearRect(0,0,W,H);
-
-  const selPiece = selectedPieceId!==null ? pieces.find(p=>p.id===selectedPieceId) : null;
-
-  // Draw tiles
-  for (const t of tiles) {
-    const pts = t.pts.map(worldToScreen);
-    ctx.beginPath();
-    ctx.moveTo(pts[0].x,pts[0].y);
-    for(let i=1;i<pts.length;i++) ctx.lineTo(pts[i].x,pts[i].y);
-    ctx.closePath();
-
-    if (selPiece && t.id===selPiece.tileId) {
-      ctx.fillStyle='#e94560';
-    } else if (reachable.has(t.id)) {
-      // Vivid green-yellow highlight for reachable destinations
-      ctx.fillStyle='rgba(140,255,60,0.72)';
-    } else {
-      ctx.fillStyle=tileBaseFill(t);
-    }
-    ctx.fill();
-    ctx.strokeStyle=t.type==='kite'?'#4a7ab5':'#7a4ab5';
-    ctx.lineWidth=0.5;
-    ctx.stroke();
-  }
-
-  // Draw additional bright border on reachable tiles so they pop on small tiles
-  if (reachable.size > 0) {
-    ctx.strokeStyle='rgba(160,255,80,0.9)';
-    ctx.lineWidth=1.5;
-    for (const rid of reachable) {
-      const t = tiles[rid];
-      if (!t) continue;
-      const pts = t.pts.map(worldToScreen);
+  if (S.lastMove) {
+    ctx.strokeStyle = C.last; ctx.lineWidth = 2.2;
+    for (const id of [S.lastMove.from, S.lastMove.to]) { tracePath(ctx, v, b.tiles[id]); ctx.stroke(); }
+    if (S.lastMove.path && S.lastMove.path.length > 2) {
       ctx.beginPath();
-      ctx.moveTo(pts[0].x,pts[0].y);
-      for(let i=1;i<pts.length;i++) ctx.lineTo(pts[i].x,pts[i].y);
-      ctx.closePath();
-      ctx.stroke();
+      S.lastMove.path.forEach((id, i) => { const q = toScr(v, b.tiles[id].lp); i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); });
+      ctx.setLineDash([5, 4]); ctx.stroke(); ctx.setLineDash([]);
     }
   }
-
-  // Draw adjacency graph overlay
-  if (showGraph) {
-    const drawn = new Set();
-    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
-    ctx.lineWidth = 0.7;
-    ctx.beginPath();
-    for (const t of tiles) {
-      const cA = centroid(t.pts.map(worldToScreen));
-      for (const nid of adj.get(t.id)) {
-        const key = t.id < nid ? t.id*1000000+nid : nid*1000000+t.id;
-        if (drawn.has(key)) continue;
-        drawn.add(key);
-        const nt = tiles[nid];
-        const cB = centroid(nt.pts.map(worldToScreen));
-        ctx.moveTo(cA.x, cA.y);
-        ctx.lineTo(cB.x, cB.y);
-      }
-    }
-    ctx.stroke();
-    // Node dots
-    ctx.fillStyle = 'rgba(255,255,255,0.3)';
-    for (const t of tiles) {
-      const c = centroid(t.pts.map(worldToScreen));
-      ctx.beginPath();
-      ctx.arc(c.x, c.y, 1.4, 0, 2*Math.PI);
-      ctx.fill();
-    }
-  }
-
-  // Draw pieces — radius = 60% of tile's inscribed circle radius
-  const now = Date.now();
-  for (const p of pieces) {
-    if (p.captured) {
-      const elapsed = now - p.captureFlash;
-      if (elapsed < 400) {
-        const sc = tiles[p.tileId];
-        if (!sc) continue;
-        const spts = sc.pts.map(worldToScreen);
-        const r = Math.max(2, tileRadius(spts) * 0.6);
-        ctx.globalAlpha = 1 - elapsed/400;
-        drawPiece(ctx, p, centroid(spts), r);
-        ctx.globalAlpha = 1;
-      }
-      continue;
-    }
-    const t = tiles[p.tileId];
-    if (!t) continue;
-    const spts = t.pts.map(worldToScreen);
-    drawPiece(ctx, p, centroid(spts), Math.max(2, tileRadius(spts) * 0.6));
-  }
-
-  if (pieces.some(p=>p.captured && (now-p.captureFlash)<400)) {
-    requestAnimationFrame(drawBoard);
+  for (let i = 0; i < g.at.length; i++) if (g.at[i]) drawPiece(ctx, v, b.tiles[i], g.at[i]);
+  if (S.flash) {
+    const k = (performance.now() - S.flash.t0) / 450;
+    if (k < 1) {
+      for (const f of S.flash.items) drawPiece(ctx, v, b.tiles[f.tile], f.p, 1 - k);
+      requestAnimationFrame(draw);
+    } else S.flash = null;
   }
 }
 
-function drawPiece(ctx, p, pos, r) {
-  ctx.beginPath();
-  ctx.arc(pos.x, pos.y, r, 0, 2*Math.PI);
-  ctx.fillStyle = teamColor(p.team);
-  ctx.fill();
-  ctx.strokeStyle = '#fff';
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  ctx.fillStyle='#111';
-  ctx.font = `bold ${Math.max(5, Math.min(r*1.1, 14))}px monospace`;
-  ctx.textAlign='center';
-  ctx.textBaseline='middle';
-  ctx.fillText(p.type==='Scout'?'S':p.type==='Soldier'?'K':'G', pos.x, pos.y);
+// ══════════════════════════════════════════════════════════════════════════════
+//  Interaction
+// ══════════════════════════════════════════════════════════════════════════════
+function humanTurn() { return !S.g.result && !S.aiBusy && !(S.opp === 'ai' && S.g.turn === 'B'); }
+
+canvas.addEventListener('click', e => {
+  if (!humanTurn()) return;
+  const r = canvas.getBoundingClientRect(), v = S.view;
+  const p = { x: (e.clientX - r.left - v.ox) / v.s, y: (e.clientY - r.top - v.oy) / v.s };
+  const t = Tiling.tileAt(S.board, p.x, p.y);
+  if (!t) return;
+  const g = S.g;
+  if (S.sel != null) {
+    const opts = S.targets.filter(m => m.to === t.id);
+    if (opts.length) {
+      opts.sort((a, b) => ((b.caps || []).length - (a.caps || []).length));
+      doMove(opts[0]);
+      return;
+    }
+  }
+  const pc = g.at[t.id];
+  if (pc && pc.team === g.turn) {
+    S.sel = t.id;
+    S.targets = g.movesFrom(t.id);
+    selectDemo(pieceKey(pc), t.id, pc.team);
+  } else { S.sel = null; S.targets = []; }
+  draw();
+});
+
+function pieceKey(p) { return S.game === 'chess' ? p.type : (p.type === 'K' ? 'king' : 'man'); }
+
+function doMove(m) {
+  const g = S.g;
+  const captured = [];
+  const capTiles = m.caps ? m.caps : (m.cap != null ? [m.cap] : []);
+  for (const tl of capTiles) captured.push({ tile: tl, p: g.at[tl] });
+  const ply = g.history.length;
+  const rec = g.play(m);
+  S.lastMove = { from: m.from, to: m.to, path: m.path };
+  S.sel = null; S.targets = [];
+  if (captured.length) S.flash = { t0: performance.now(), items: captured };
+  logMove(ply, rec);
+  updateStatus();
+  draw();
+  if (g.result) { showResult(); return; }
+  if (S.opp === 'ai' && g.turn === 'B') {
+    runAI();
+  }
+}
+// AI reply for Teal. Ignored if the game was restarted or replaced meanwhile.
+function runAI() {
+  const g = S.g;
+  S.aiBusy = true;
+  updateStatus();
+  setTimeout(() => {
+    if (S.g !== g) return;
+    const t0 = performance.now();
+    const mv = g.aiMove();
+    const wait = Math.max(0, 550 - (performance.now() - t0));
+    setTimeout(() => {
+      if (S.g !== g) return;
+      S.aiBusy = false;
+      if (mv) doMove(mv);
+    }, wait);
+  }, 30);
 }
 
-function logEntry(html) {
-  const log = document.getElementById('log');
+function logMove(ply, rec) {
+  const team = rec.team, n = Math.floor(ply / 2) + 1;
   const div = document.createElement('div');
-  div.innerHTML = html;
-  log.appendChild(div);
-  log.scrollTop = log.scrollHeight;
+  div.innerHTML = `${n}${team === 'A' ? '.' : '…'} <span class="${team === 'A' ? 'gold' : 'teal'}">${Games.TEAM_NAME[team]}</span> ${S.g.describe(rec)}`;
+  $('log').appendChild(div);
+  $('pane-log').scrollTop = $('pane-log').scrollHeight;
 }
 
 function updateStatus() {
-  const aCount = pieces.filter(p=>!p.captured&&p.team==='A').length;
-  const bCount = pieces.filter(p=>!p.captured&&p.team==='B').length;
-  document.getElementById('status-bar').innerHTML =
-    `<span class="${teamClass(currentTeam)}">${teamName(currentTeam)}'s turn</span> &nbsp;|&nbsp; ` +
-    `<span class="gold">Gold: ${aCount}</span> &nbsp; <span class="teal">Teal: ${bCount}</span>`;
+  const g = S.g, st = g.status(), c = g.counts();
+  const name = Games.TEAM_NAME[g.turn];
+  $('turn').innerHTML = g.result ? 'Game over' : `<span class="${g.turn === 'A' ? 'gold' : 'teal'}">${name}</span> to move`;
+  $('checkflag').textContent = !g.result && st.check ? 'Check!' : '';
+  $('thinking').textContent = S.aiBusy ? 'AI thinking…' : '';
+  $('cnt-a').textContent = `Gold ${c.A}`;
+  $('cnt-b').textContent = `Teal ${c.B}`;
 }
 
-// ── Init ──────────────────────────────────────────────
-function initGame(seed) {
-  document.getElementById('seed-val').textContent = seed;
-  window.location.hash = 'seed='+seed;
-  tiles = generateTiling(deflateIters);
-  adj = buildGraph(tiles);
-  const wrap = document.getElementById('canvas-wrap');
-  canvas.width = wrap.clientWidth;
-  canvas.height = wrap.clientHeight;
-  transform = computeTransform(canvas.width, canvas.height);
-  placePieces();
-  currentTeam='A'; selectedPieceId=null; reachable=new Set();
-  gameOver=false; aiThinking=false;
-  document.getElementById('log').innerHTML='';
-  document.getElementById('win-banner').className='';
+function showResult() {
+  const r = S.g.result;
+  const bn = $('banner');
+  $('banner-title').textContent = r.winner ? `${Games.TEAM_NAME[r.winner]} wins` : 'Draw';
+  $('banner-title').style.color = r.winner ? TEAM_COLOR[r.winner] : '#ddd';
+  $('banner-reason').textContent = r.reason;
+  bn.className = 'show';
+  const div = document.createElement('div');
+  div.className = 'note';
+  div.textContent = `— ${r.winner ? Games.TEAM_NAME[r.winner] + ' wins' : 'Draw'} (${r.reason})`;
+  $('log').appendChild(div);
   updateStatus();
-  drawBoard();
 }
 
-function resize() {
-  if (!tiles) return;
-  const wrap = document.getElementById('canvas-wrap');
-  canvas.width = wrap.clientWidth;
-  canvas.height = wrap.clientHeight;
-  transform = computeTransform(canvas.width, canvas.height);
-  drawBoard();
+// ══════════════════════════════════════════════════════════════════════════════
+//  Rules sidebar
+// ══════════════════════════════════════════════════════════════════════════════
+const LINE_TEXT = {
+  zh: `<b>Lines run straight through the middle of each tile.</b> In a rhomb that means edge → opposite edge, or corner → opposite corner.
+       A pentagon has a <b>corner</b> opposite each edge, so a line that enters through an edge leaves through a corner (and vice versa):
+       rook and bishop lines swap character every time they cross a pentagon.
+       Past a corner the line enters the tile directly across. Where only three tiles meet (two pentagons and a rhomb's wide corner)
+       nothing is across, so the line stops.`,
+  p2: `<b>Kites and darts have no parallel sides</b>, so "leave by the opposite edge" curls lines into rings.
+       Here lines are <b>ruler-straight</b>: from the tile's centre through the middle of an edge (rook) or through a corner (bishop),
+       visiting every tile the line crosses. A line that grazes a corner skips into the tile beyond it.`,
+  p3: `<b>Rooks follow ribbons</b>: chains of rhombs joined by parallel edges (de Bruijn's ribbons). Every rhomb sits on exactly two
+       ribbons, so a rook has four directions, as on a chessboard, and two ribbons cross at most once, like straight lines.
+       <b>Bishops</b> cannot chain corner-to-corner (about half of all corners join only three tiles), so their lines are
+       <b>ruler-straight</b> rays through each corner.`,
+};
+
+const CHECKERS_LINE_TEXT = {
+  zh: `A jump crosses the enemy's tile in a <b>straight line through its middle</b>. Over a rhomb the landing tile is across the
+       opposite edge. Over a pentagon the line leaves through the corner opposite the edge it came in by, and lands on the tile
+       directly across that corner. Where only three tiles meet, nothing is across, so that jump is impossible.`,
+  p2: `Kites and darts have no parallel sides, so a jump follows a <b>ruler-straight line</b> from the jumper's centre through
+       the middle of the shared edge, and lands on the next tile that line crosses.`,
+  p3: `A jump follows a <b>ribbon</b>, a chain of rhombs joined by parallel edges: it lands on the tile across the jumped
+       rhomb's opposite edge. Every rhomb sits on two ribbons, so it can be jumped in four directions, as on a square board.`,
+};
+function chessItems() {
+  const g = S.g, rb = (100 * g.g.avgBishop / g.g.avgRook).toFixed(0);
+  const C2 = Games.CONES;
+  return [
+    ['lines', 'Lines', `Green: rook lines (leave through an edge). Blue: bishop lines (leave through a corner). Grey tiles are on both.
+       On an empty board here a rook reaches ${g.g.avgRook.toFixed(1)} tiles on average and a bishop ${g.g.avgBishop.toFixed(1)}.`],
+    ['K', '♚ King', `One step onto any tile that touches it, across an edge <i>or</i> a corner.`],
+    ['Q', '♛ Queen', `Slides along every rook line and every bishop line.`],
+    ['R', '♜ Rook', `Slides along the lines that leave its tile through an edge — one line per edge (5 from a pentagon, 4 from a rhomb, kite or dart). Stops at the first piece; captures an enemy there.`],
+    ['B', '♝ Bishop', `Slides along the lines that leave its tile through a corner — one per corner. Bishops reach about ${rb}% as far as rooks on this tiling; the AI values them at ${g.val.B}.`],
+    ['N', '♞ Knight', `Leaps to tiles exactly <b>2 king-steps</b> and <b>3 edge-steps</b> away. On a chessboard that is precisely the knight's L. Jumps over pieces.`],
+    ['P', '♟ Pawn', `Steps to an empty edge-neighbour within ${C2.pawnPush}° of straight ahead (if none is that close, the most-forward one); from its starting tile it may take two such steps.
+       Captures onto a corner-neighbour within ${C2.pawnCapture}° of ahead. Promotes to a queen on the far row (tinted in the mover's colour on the board). No en passant.`],
+  ];
+}
+function checkersItems() {
+  const C2 = Games.CONES;
+  const jump = { zh: 'Jumping across a pentagon leaves through its opposite corner, so a jump is impossible if only three tiles meet there.',
+                 p2: 'The landing tile is the next tile on the ruler-straight line through the jumped piece.',
+                 p3: 'The landing tile is across the jumped rhomb\'s opposite (parallel) edge — the next tile on the ribbon.' }[S.tiling];
+  return [
+    ['lines', 'Lines', `Green tiles show the straight edge-lines through the sample tile: a jump always follows one of them.`],
+    ['man', '● Man', `Steps to an empty <b>edge-neighbour that lies ahead</b> (within ${C2.manStep}° of straight forward).
+       Captures by jumping an enemy on such a neighbour, in a straight line, to the empty tile directly beyond. ${jump}`],
+    ['king', '♛ King', `A man that reaches the far row (tinted in its colour on the board) is crowned. Kings step and jump across any edge, forwards or backwards, one tile at a time.`],
+  ];
 }
 
-window.addEventListener('load', () => {
-  canvas = document.getElementById('canvas');
-  ctx = canvas.getContext('2d');
-  window.addEventListener('resize', resize);
+function renderRules() {
+  const K = Tiling.KINDS[S.tiling];
+  $('rules-title').textContent = `${S.game === 'chess' ? 'Chess' : 'Checkers'} on ${K.full}`;
+  $('tiling-text').innerHTML = (S.game === 'chess' ? LINE_TEXT : CHECKERS_LINE_TEXT)[S.tiling];
+  const items = S.game === 'chess' ? chessItems() : checkersItems();
+  if (!items.some(it => it[0] === S.demoItem)) S.demoItem = 'lines';
+  const chips = $('chips');
+  chips.innerHTML = '';
+  for (const [key, label] of items) {
+    const bt = document.createElement('button');
+    bt.textContent = label;
+    bt.className = key === S.demoItem ? 'on' : '';
+    bt.onclick = () => selectDemo(key, null);
+    chips.appendChild(bt);
+  }
+  $('item-text').innerHTML = items.find(it => it[0] === S.demoItem)[2];
+  $('general-text').innerHTML = S.game === 'chess' ? `
+    <p>Gold moves first, upward; Teal moves downward. The board is split into eight equal-width files; in each, the back
+       piece (R N B Q K B N R, left to right) takes the tile nearest its player's edge. Pawns fill every tile touching that
+       back row, so larger boards get more pawns (${S.g.counts().A - 8} each here); both sides always have the same army.</p>
+    <p><b>Check, checkmate and stalemate</b> work as usual: you may never leave your own king attacked.
+       Draws: stalemate, 50 moves without a capture or pawn move, threefold repetition, insufficient material.</p>
+    <p class="muted">No castling or en passant: their geometry has no counterpart on an irregular board.</p>`
+  : `<p>Gold moves first, upward. Each side fills its nearest ${S.g.rowsPerSide()} row(s) of tiles (${S.g.counts().A} men each).</p>
+    <p><b>Captures are compulsory</b> and chain: keep jumping while you can (you may pick any capture sequence).
+       Crowning ends the move. You lose with no pieces or no legal move. Draws: 40 moves each without a capture
+       or man move, or threefold repetition.</p>
+    <p class="muted">Why edges instead of diagonals? Checkers uses diagonals only because of the chessboard colouring. Penrose
+       tiles can't be coloured that way (some corners join three tiles), so pieces move across edges, as in Turkish draughts.</p>`;
+  drawDiagram();
+}
 
-  canvas.addEventListener('click', e => {
-    const rect = canvas.getBoundingClientRect();
-    handleClick(
-      (e.clientX-rect.left)*canvas.width/rect.width,
-      (e.clientY-rect.top)*canvas.height/rect.height
-    );
-  });
+function selectDemo(key, tileId, team) {
+  S.demoItem = key;
+  if (tileId != null) S.demoTile = tileId;
+  if (team) S.demoTeam = team;
+  const btns = $('chips').children;
+  const items = S.game === 'chess' ? chessItems() : checkersItems();
+  items.forEach((it, i) => { if (btns[i]) btns[i].className = it[0] === key ? 'on' : ''; });
+  const it = items.find(x => x[0] === key);
+  if (it) $('item-text').innerHTML = it[2];
+  drawDiagram();
+}
 
-  // Setup modal
-  document.getElementById('btn-start').addEventListener('click', () => {
-    gameMode = document.querySelector('input[name=mode]:checked').value;
-    document.getElementById('setup-modal').style.display='none';
-    const hash=window.location.hash.replace('#','');
-    const m=hash.match(/seed=([^&]+)/);
-    const seed = m ? decodeURIComponent(m[1]) : Math.random().toString(36).slice(2,8);
-    initGame(seed);
-  });
+function defaultDemoTile() {
+  const b = S.board, pref = { zh: 'pent', p2: 'kite', p3: 'fat' }[S.tiling];
+  let best = null;
+  for (const t of b.tiles) {
+    const d = Math.hypot(t.c.x - b.S / 2, t.c.y - b.S / 2) + (t.type === pref ? 0 : 0.6 * b.cell);
+    if (!best || d < best.d) best = { t, d };
+  }
+  return best.t.id;
+}
 
-  document.getElementById('btn-new-seed').addEventListener('click', () => {
-    initGame(Math.random().toString(36).slice(2,8));
-  });
-
-  document.getElementById('btn-play-again').addEventListener('click', () => {
-    const seed = document.getElementById('seed-val').textContent;
-    document.getElementById('log').innerHTML='';
-    tiles = generateTiling(deflateIters);
-    adj = buildGraph(tiles);
-    placePieces();
-    currentTeam='A'; selectedPieceId=null; reachable=new Set();
-    gameOver=false; aiThinking=false;
-    document.getElementById('win-banner').className='';
-    updateStatus();
-    drawBoard();
-  });
-
-  // Settings panel toggle
-  const settingsPanel = document.getElementById('settings-panel');
-  document.getElementById('btn-settings').addEventListener('click', e => {
-    e.stopPropagation();
-    settingsPanel.classList.toggle('open');
-  });
-  document.addEventListener('click', e => {
-    if (!settingsPanel.contains(e.target) && e.target.id !== 'btn-settings') {
-      settingsPanel.classList.remove('open');
+// Diagram: zoomed view of the real board around the demo tile, with the selected rule.
+let dview = null;
+function drawDiagram() {
+  if (!S.board || !dcan.width) return;
+  const b = S.board, g = Games.prepare(b);
+  if (S.demoTile == null || S.demoTile >= b.tiles.length) S.demoTile = defaultDemoTile();
+  const st = b.tiles[S.demoTile];
+  const W = dcan.clientWidth, H = dcan.clientHeight, R = 3.9 * b.cell, RX = R * W / H;
+  const clampC = (c, r) => (b.S <= 2 * r ? b.S / 2 : Math.max(r, Math.min(b.S - r, c)));
+  const cx = clampC(st.lp.x, RX), cy = clampC(st.lp.y, R);
+  dview = fitView(W, H, cx - RX, cy - R, cx + RX, cy + R, 4);
+  const v = dview;
+  dctx.clearRect(0, 0, W, H);
+  const fill = new Map(), ghosts = [], paths = [];
+  const key = S.demoItem;
+  const team = S.demoTeam || 'A';
+  // Lines: fill their tiles; draw ruler-straight rays as one segment, others tile-to-tile.
+  const segs = [];
+  const addLines = (lines, color, k) => {
+    for (const f of lines) for (const id of Tiling.forestTiles(f)) fill.set(id, fill.has(id) && fill.get(id) !== color ? C.both : color);
+    const ray = Tiling.lineMode(b, k) === 'ray';
+    for (let i = 0; i < st.n; i++) {
+      const f = Tiling.lineFrom(b, st.id, { k, i });
+      if (!f.length) continue;
+      if (ray) {
+        const aim = k === 'e' ? { x: (st.pts[i].x + st.pts[(i + 1) % st.n].x) / 2, y: (st.pts[i].y + st.pts[(i + 1) % st.n].y) / 2 } : st.pts[i];
+        const dx = aim.x - st.lp.x, dy = aim.y - st.lp.y, L = Math.hypot(dx, dy);
+        let last = f[0]; while (last.kids.length) last = last.kids[0];
+        const end = b.tiles[last.t].lp, proj = ((end.x - st.lp.x) * dx + (end.y - st.lp.y) * dy) / L;
+        segs.push([st.lp, { x: st.lp.x + dx / L * proj, y: st.lp.y + dy / L * proj }]);
+      } else {
+        (function walk(forest, from) { for (const n of forest) { paths.push([from, n.t, color]); walk(n.kids, n.t); } })(f, st.id);
+      }
     }
-  });
-
-  // Tile density and piece count (take effect on next new game)
-  document.getElementById('sel-iters').addEventListener('change', e => {
-    deflateIters = parseInt(e.target.value);
-  });
-  document.getElementById('sel-pieces').addEventListener('change', e => {
-    piecesPerSide = parseInt(e.target.value);
-  });
-
-  // Graph overlay toggle (instant)
-  document.getElementById('chk-graph').addEventListener('change', e => {
-    showGraph = e.target.checked;
-    if (tiles) drawBoard();
-  });
+  };
+  let legend = [];
+  if (S.game === 'chess') {
+    if (key === 'lines' || key === 'R' || key === 'Q') addLines(g.edgeLines[st.id], C.rook, 'e');
+    if (key === 'lines' || key === 'B' || key === 'Q') addLines(g.cornerLines[st.id], C.bishop, 'v');
+    if (key === 'lines' || key === 'R' || key === 'Q') legend.push([C.rook, 'rook line']);
+    if (key === 'lines' || key === 'B' || key === 'Q') legend.push([C.bishop, 'bishop line']);
+    if (key === 'K') { for (const id of st.en) fill.set(id, C.king); for (const id of st.cn) fill.set(id, C.knight); legend = [[C.king, 'edge step'], [C.knight, 'corner step']]; }
+    if (key === 'N') { for (const id of g.knight[st.id]) fill.set(id, C.knight); legend = [[C.knight, 'knight leap']]; }
+    if (key === 'P') {
+      for (const id of g.push[team][st.id]) { fill.set(id, C.move); for (const id2 of g.push[team][id]) if (!fill.has(id2) && id2 !== st.id) fill.set(id2, 'rgba(120,235,80,0.38)'); }
+      for (const id of g.cap[team][st.id]) fill.set(id, C.cap);
+      legend = [[C.move, 'step'], ['rgba(120,235,80,0.38)', 'first-move double step'], [C.cap, 'capture']];
+    }
+  } else {
+    const jumps = g.jumps || [];
+    const man = key === 'man';
+    const nbs = man ? g.man[team][st.id] : st.en;
+    if (key === 'lines') { addLines(g.edgeLines[st.id], C.rook, 'e'); legend = [[C.rook, 'straight edge-lines']]; }
+    else {
+      for (const id of nbs) fill.set(id, C.move);
+      for (const j of (jumps[st.id] || [])) {
+        if (!nbs.includes(j.over)) continue;
+        ghosts.push(j.over);
+        for (const L of j.lands) fill.set(L, C.cap);
+      }
+      legend = [[C.move, 'step / jumped tile'], [C.cap, 'landing after a jump']];
+    }
+  }
+  for (const t of b.tiles) {
+    const q = toScr(v, t.lp);
+    if (q.x < -80 || q.y < -80 || q.x > W + 80 || q.y > H + 80) continue;
+    tracePath(dctx, v, t);
+    dctx.fillStyle = TILE_FILL[t.type]; dctx.fill();
+    if (fill.has(t.id)) { dctx.fillStyle = fill.get(t.id); dctx.fill(); }
+    if (t.id === st.id) { dctx.fillStyle = C.sel; dctx.fill(); }
+    dctx.strokeStyle = TILE_STROKE; dctx.lineWidth = 0.7; dctx.stroke();
+  }
+  dctx.lineWidth = 1.6;
+  for (const [a, c2, col] of paths) {
+    const p = toScr(v, b.tiles[a].lp), q = toScr(v, b.tiles[c2].lp);
+    dctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    dctx.beginPath(); dctx.moveTo(p.x, p.y); dctx.lineTo(q.x, q.y); dctx.stroke();
+  }
+  for (const [a, c2] of segs) {
+    const p = toScr(v, a), q = toScr(v, c2);
+    dctx.strokeStyle = 'rgba(255,255,255,0.7)';
+    dctx.beginPath(); dctx.moveTo(p.x, p.y); dctx.lineTo(q.x, q.y); dctx.stroke();
+  }
+  const demoPiece = S.game === 'chess'
+    ? { team, type: key === 'lines' ? 'Q' : key }
+    : { team, type: key === 'king' ? 'K' : 'M' };
+  if (key !== 'lines') drawPiece(dctx, v, st, demoPiece, 1);
+  for (const id of ghosts) drawPiece(dctx, v, b.tiles[id], { team: Games.other(team), type: 'M' }, 0.75);
+  // forward arrow for the demo piece's side
+  if (key === 'P' || key === 'man') {
+    const up = team === 'A', y0 = up ? 46 : 10, y1 = up ? 14 : 42, tip = up ? 10 : 46, base = up ? 20 : 36;
+    dctx.strokeStyle = TEAM_COLOR[team]; dctx.fillStyle = TEAM_COLOR[team]; dctx.lineWidth = 2;
+    dctx.beginPath(); dctx.moveTo(14, y0); dctx.lineTo(14, y1); dctx.stroke();
+    dctx.beginPath(); dctx.moveTo(8, base); dctx.lineTo(14, tip); dctx.lineTo(20, base); dctx.fill();
+    dctx.font = '10px monospace'; dctx.fillText(`${Games.TEAM_NAME[team]} ahead`, 24, 30);
+  }
+  legend.push([C.sel, 'sample tile']);
+  $('legend').innerHTML = legend.map(([c, l]) => `<span><i style="background:${c}"></i>${l}</span>`).join('') +
+    `<span class="muted" style="margin-left:auto">click a tile to move the sample</span>`;
+}
+dcan.addEventListener('click', e => {
+  if (!dview) return;
+  const r = dcan.getBoundingClientRect();
+  const p = { x: (e.clientX - r.left - dview.ox) / dview.s, y: (e.clientY - r.top - dview.oy) / dview.s };
+  const t = Tiling.tileAt(S.board, p.x, p.y);
+  if (t) { S.demoTile = t.id; drawDiagram(); }
 });
+
+// ══════════════════════════════════════════════════════════════════════════════
+//  Controls
+// ══════════════════════════════════════════════════════════════════════════════
+for (const b of $('seg-tiling').children) b.onclick = () => { S.tiling = b.dataset.v; newGame(true); };
+for (const b of $('seg-game').children) b.onclick = () => {
+  S.game = b.dataset.v;
+  const rebuild = S.size < minSize();
+  newGame(rebuild);
+};
+$('size').oninput = () => { $('size-val').textContent = `${$('size').value} · …`; };
+$('size').onchange = () => { S.size = parseInt($('size').value, 10); newGame(true); };
+$('opp').onchange = () => {
+  S.opp = $('opp').value; writeHash();
+  if (S.opp === 'ai' && S.g.turn === 'B' && !S.g.result && !S.aiBusy) runAI();
+};
+$('btn-seed').onclick = $('btn-seed2').onclick = () => { S.seed = Math.random().toString(36).slice(2, 8); newGame(true); };
+$('btn-restart').onclick = $('btn-again').onclick = () => newGame(false);
+for (const b of $('tabs').children) b.onclick = () => {
+  for (const x of $('tabs').children) x.classList.toggle('on', x === b);
+  $('pane-rules').classList.toggle('on', b.dataset.tab === 'rules');
+  $('pane-log').classList.toggle('on', b.dataset.tab === 'log');
+};
+window.addEventListener('resize', () => { if (S.board) layout(); });
+window.addEventListener('load', () => { readHash(); newGame(true); });
 </script>
 </body>
 </html>
