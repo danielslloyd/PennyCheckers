@@ -1,6 +1,6 @@
-// games.js — chess and checkers rules on an aperiodic tiling board (see tiling.js).
+// games.js — chess on a non-square tiling board (see tiling.js).
 //
-// Both games share one vocabulary, defined by the tiling's geometry:
+// The rules are phrased in the tiling's own geometry:
 //   edge step    → a tile sharing an edge      ("orthogonal")
 //   corner step  → a tile sharing only a corner ("diagonal")
 //   line         → Tiling.lineFrom: straight continuation tile after tile
@@ -16,7 +16,9 @@ const other = t => (t === 'A' ? 'B' : 'A');
 const TEAM_NAME = { A: 'Gold', B: 'Teal' };
 
 // Cone parameters (degrees) — shown in the rules panel.
-const CONES = { pawnPush: 60, pawnCapture: 60, manStep: 80 };
+// pawnEdgeCapture: on tilings whose corners almost all join just three tiles
+// (Type 10), pawns capture onto forward edge-neighbours instead, as in hexagonal chess.
+const CONES = { pawnPush: 60, pawnCapture: 60, pawnEdgeCapture: 90 };
 
 // ── Shared board geometry ─────────────────────────────────────────────────────
 function prepare(board) {
@@ -35,19 +37,30 @@ function prepare(board) {
   const rowA = layers(t => t.c.y > board.S - 0.8 * cell);  // Gold's home edge = bottom
   const rowB = layers(t => t.c.y < 0.8 * cell);              // Teal's home edge = top
   const ang = (a, b, dir) => Tiling.stepAngle(board, a, b, dir) / D;
-  const g = { rowA, rowB, push: { A: [], B: [] }, cap: { A: [], B: [] }, man: { A: [], B: [] } };
+  const g = { rowA, rowB, push: { A: [], B: [] }, cap: { A: [], B: [] } };
+  const sparse = !!Tiling.KINDS[board.kind].sparseCorners;
   for (const team of ['A', 'B']) {
     const f = FWD[team];
     for (const t of T) {
       const ea = t.en.map(x => [x, ang(t.id, x, f)]);
-      let push = ea.filter(([, a]) => a <= CONES.pawnPush).map(([x]) => x);
-      if (!push.length && ea.length) {
-        const m = Math.min(...ea.map(([, a]) => a));
-        if (m < 85) push = ea.filter(([, a]) => a <= m + 5).map(([x]) => x);
+      let push;
+      if (sparse) {
+        // Hexagonal-chess pawn: push to the most-forward edge-neighbour (and any within 5°
+        // of it); capture onto the other edge-neighbours that lie ahead, or a diagonal.
+        const m = ea.length ? Math.min(...ea.map(([, a]) => a)) : 180;
+        push = m < 85 ? ea.filter(([, a]) => a <= m + 5).map(([x]) => x) : [];
+        g.cap[team][t.id] = [
+          ...ea.filter(([x, a]) => a < CONES.pawnEdgeCapture && !push.includes(x)).map(([x]) => x),
+          ...t.cn.filter(x => ang(t.id, x, f) <= CONES.pawnCapture)];
+      } else {
+        push = ea.filter(([, a]) => a <= CONES.pawnPush).map(([x]) => x);
+        if (!push.length && ea.length) {
+          const m = Math.min(...ea.map(([, a]) => a));
+          if (m < 85) push = ea.filter(([, a]) => a <= m + 5).map(([x]) => x);
+        }
+        g.cap[team][t.id] = t.cn.filter(x => ang(t.id, x, f) <= CONES.pawnCapture);
       }
       g.push[team][t.id] = push;
-      g.cap[team][t.id] = t.cn.filter(x => ang(t.id, x, f) <= CONES.pawnCapture);
-      g.man[team][t.id] = ea.filter(([, a]) => a < CONES.manStep).map(([x]) => x);
     }
   }
   g.promo = { A: new Set(T.filter(t => rowB[t.id] === 0).map(t => t.id)),
@@ -69,25 +82,6 @@ function prepare(board) {
   g.avgRook = er / n; g.avgBishop = cr / n;
   board._g = g;
   return g;
-}
-
-// Pick k unused tiles from the given rows (row index array), spread left→right.
-function pickSpread(board, rows, startRow, k, used) {
-  const T = board.tiles;
-  let pool = [];
-  for (let r = startRow; pool.length < k && r < startRow + 6; r++) {
-    const layer = T.filter(t => rows[t.id] === r && !used.has(t.id));
-    if (pool.length + layer.length <= k) { pool.push(...layer); continue; }
-    // take the needed number spread across this layer
-    layer.sort((a, b) => a.c.x - b.c.x);
-    const need = k - pool.length, chosen = [];
-    for (let i = 0; i < need; i++) chosen.push(layer[Math.round((i + 0.5) * layer.length / need - 0.5)]);
-    pool.push(...chosen);
-  }
-  pool.sort((a, b) => a.c.x - b.c.x);
-  pool = pool.slice(0, k);
-  pool.forEach(t => used.add(t.id));
-  return pool.map(t => t.id);
 }
 
 // Slide along a line forest; push empty tiles and the first enemy tile met.
@@ -366,194 +360,9 @@ class Chess {
   }
 }
 
-// ══════════════════════════════════════════════════════════════════════════════
-//  CHECKERS
-// ══════════════════════════════════════════════════════════════════════════════
-// Men step to a forward edge-neighbour; kings to any edge-neighbour. A capture jumps an
-// adjacent enemy along a straight line to the empty tile directly beyond it.
-// Captures are compulsory and chain; a man reaching the far row is crowned (turn ends).
-class Checkers {
-  constructor(board) {
-    this.kind = 'checkers';
-    this.board = board;
-    this.g = prepare(board);
-    this.reset();
-  }
-  static minSize() { return 6; }
-  rowsPerSide() { return Math.max(1, Math.round(this.board.N / 4)); }
-  reset() {
-    const board = this.board, g = this.g, n = board.tiles.length, R = this.rowsPerSide();
-    this.at = new Array(n).fill(null);
-    this.turn = 'A';
-    this.history = [];
-    this.quiet = 0;
-    this.rep = new Map();
-    // Each side fills its first R rows; the larger side drops its front-most tiles so
-    // both start with the same number of men.
-    const half = board.S / 2;
-    const cand = {
-      A: board.tiles.filter(t => g.rowA[t.id] < R && g.rowA[t.id] < g.rowB[t.id]),
-      B: board.tiles.filter(t => g.rowB[t.id] < R && g.rowB[t.id] < g.rowA[t.id]),
-    };
-    const K = Math.min(cand.A.length, cand.B.length);
-    let id = 0;
-    for (const team of ['A', 'B']) {
-      const rows = team === 'A' ? g.rowA : g.rowB;
-      cand[team].sort((a, b) => (rows[a.id] - rows[b.id]) || (Math.abs(a.c.x - half) - Math.abs(b.c.x - half)));
-      for (const t of cand[team].slice(0, K)) this.at[t.id] = { id: id++, team, type: 'M' };
-    }
-    // Jump geometry: for tile s and edge i → [over, [landing tiles]].
-    if (!g.jumps) {
-      g.jumps = board.tiles.map(t => {
-        const res = [];
-        for (let i = 0; i < t.n; i++) {
-          const f = Tiling.lineFrom(board, t.id, { k: 'e', i });
-          if (!f.length || f[0].t !== t.e[i]) continue;
-          const lands = f[0].kids.map(k => k.t);
-          if (lands.length) res.push({ over: f[0].t, lands });
-        }
-        return res;
-      });
-    }
-    this.result = null;
-    this._bump();
-  }
-  posKey() { let s = this.turn; for (let i = 0; i < this.at.length; i++) { const p = this.at[i]; if (p) s += i + p.team + p.type; } return s; }
-  _bump() { const k = this.posKey(); this.rep.set(k, (this.rep.get(k) || 0) + 1); }
-  canGo(p, s, t) { return p.type === 'K' || this.g.man[p.team][s].includes(t); }
-  // All capture sequences for the piece on s: [{from, to, path:[...], caps:[...]}]
-  jumpsFrom(s) {
-    const at = this.at, p = at[s], g = this.g, out = [];
-    const rec = (cur, path, caps) => {
-      let any = false;
-      for (const j of g.jumps[cur]) {
-        const q = at[j.over];
-        if (!q || q.team === p.team || caps.includes(j.over)) continue;
-        if (!this.canGo(p, cur, j.over)) continue;
-        for (const L of j.lands) {
-          if (L !== s && at[L]) continue;
-          if (path.includes(L) && L !== s) continue;
-          any = true;
-          const np = [...path, L], nc = [...caps, j.over];
-          const crowned = p.type === 'M' && g.promo[p.team].has(L);
-          if (crowned || !rec(L, np, nc)) out.push({ from: s, to: L, path: np, caps: nc, crown: crowned });
-        }
-      }
-      return any;
-    };
-    rec(s, [s], []);
-    return out;
-  }
-  stepsFrom(s) {
-    const p = this.at[s], g = this.g, out = [];
-    const nbs = p.type === 'K' ? this.board.tiles[s].en : g.man[p.team][s];
-    for (const t of nbs) if (!this.at[t]) out.push({ from: s, to: t, path: [s, t], caps: [], crown: p.type === 'M' && g.promo[p.team].has(t) });
-    return out;
-  }
-  legalMoves() {
-    const team = this.turn, jumps = [], steps = [];
-    for (let s = 0; s < this.at.length; s++) {
-      const p = this.at[s];
-      if (!p || p.team !== team) continue;
-      jumps.push(...this.jumpsFrom(s));
-      if (!jumps.length) steps.push(...this.stepsFrom(s));
-    }
-    return jumps.length ? jumps : steps;
-  }
-  movesFrom(s) { return this.legalMoves().filter(m => m.from === s); }
-  make(m) {
-    const at = this.at, p = at[m.from];
-    const u = { m, p, caps: m.caps.map(t => [t, at[t]]), quiet: this.quiet };
-    for (const t of m.caps) at[t] = null;
-    at[m.from] = null;
-    at[m.to] = m.crown ? { id: p.id, team: p.team, type: 'K' } : p;
-    this.quiet = (m.caps.length || p.type === 'M') ? 0 : this.quiet + 1;
-    this.turn = other(this.turn);
-    return u;
-  }
-  unmake(u) {
-    const at = this.at;
-    at[u.m.to] = null;
-    at[u.m.from] = u.p;
-    for (const [t, q] of u.caps) at[t] = q;
-    this.quiet = u.quiet;
-    this.turn = other(this.turn);
-  }
-  play(m) {
-    const p = this.at[m.from];
-    const rec = { m, team: p.team, type: p.type, ncap: m.caps.length };
-    this.make(m);
-    this.history.push(rec);
-    this._bump();
-    this.result = this.computeResult();
-    return rec;
-  }
-  computeResult() {
-    const c = this.counts();
-    if (!c[this.turn]) return { winner: other(this.turn), reason: 'no pieces left' };
-    if (!this.legalMoves().length) return { winner: other(this.turn), reason: 'no legal moves' };
-    if (this.quiet >= 80) return { winner: null, reason: '40 king moves without progress' };
-    if ((this.rep.get(this.posKey()) || 0) >= 3) return { winner: null, reason: 'threefold repetition' };
-    return null;
-  }
-  status() { return { turn: this.turn, check: false, result: this.result }; }
-  describe(rec) {
-    const m = rec.m, nm = rec.type === 'K' ? 'King' : 'Man';
-    let s = `${nm} ${m.path.map(t => '#' + t).join(rec.ncap ? '×' : '→')}`;
-    if (rec.ncap) s += ` (${rec.ncap} taken)`;
-    if (m.crown) s += ' ♛ crowned';
-    return s;
-  }
-  counts() { const c = { A: 0, B: 0 }; for (const p of this.at) if (p) c[p.team]++; return c; }
-  glyph(p) { return p.type === 'K' ? '♛' : ''; }
-  evaluate() {
-    const g = this.g, at = this.at;
-    let s = 0;
-    for (let i = 0; i < at.length; i++) {
-      const p = at[i];
-      if (!p) continue;
-      let v = p.type === 'K' ? 1.6 : 1;
-      if (p.type === 'M') {
-        const rows = p.team === 'A' ? g.rowA : g.rowB, far = p.team === 'A' ? g.rowB : g.rowA;
-        v += 0.3 * rows[i] / Math.max(1, rows[i] + far[i]);
-      }
-      s += p.team === this.turn ? v : -v;
-    }
-    return s;
-  }
-  search(depth, alpha, beta, ply) {
-    const moves = this.legalMoves();
-    if (!moves.length) return -1000 + ply;
-    if (depth <= 0 && !moves[0].caps.length) return this.evaluate();
-    if (depth <= -4) return this.evaluate();
-    moves.sort((a, b) => b.caps.length - a.caps.length);
-    for (const m of moves) {
-      const u = this.make(m);
-      const sc = -this.search(depth - 1, -beta, -alpha, ply + 1);
-      this.unmake(u);
-      if (sc >= beta) return beta;
-      if (sc > alpha) alpha = sc;
-    }
-    return alpha;
-  }
-  aiMove() {
-    const moves = this.legalMoves();
-    if (!moves.length) return null;
-    const depth = moves.length > 20 ? 3 : 4;
-    let best = [], bestSc = -Infinity;
-    for (const m of moves) {
-      const u = this.make(m);
-      const sc = -this.search(depth, -Infinity, -bestSc + 1e-9, 1);
-      this.unmake(u);
-      if (sc > bestSc + 1e-6) { bestSc = sc; best = [m]; } else if (Math.abs(sc - bestSc) <= 1e-6) best.push(m);
-    }
-    return best[Math.floor(Math.random() * best.length)];
-  }
-}
+function create(board) { return new Chess(board); }
 
-function create(kind, board) { return kind === 'checkers' ? new Checkers(board) : new Chess(board); }
-
-const api = { create, Chess, Checkers, prepare, CONES, FWD, TEAM_NAME, CHESS_GLYPH, CHESS_NAME, other };
+const api = { create, Chess, prepare, CONES, FWD, TEAM_NAME, CHESS_GLYPH, CHESS_NAME, other };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.Games = api;
 })(typeof window !== 'undefined' ? window : this);

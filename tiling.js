@@ -1,10 +1,12 @@
-// tiling.js — shared tiling generation + board geometry for the Penrose pages.
+// tiling.js — shared tiling generation + board geometry for the chess pages.
 //
-// Three tilings, all with unit edge length:
-//   zh : regular pentagons + thin (36°) rhombs, 5-fold rosette, after the floor of
-//        the Pilgrimage Church of St John of Nepomuk at Zelená hora
-//   p2 : Penrose kites & darts (Robinson-triangle deflation, halves paired on their axis)
-//   p3 : Penrose thin & fat rhombs (Robinson-triangle deflation, halves paired on their base)
+// Five tilings, all with unit (long) edge length:
+//   zh     : regular pentagons + thin (36°) rhombs, 5-fold rosette, after the floor of
+//            the Pilgrimage Church of St John of Nepomuk at Zelená hora
+//   p2     : Penrose kites & darts (Robinson-triangle deflation, halves paired on their axis)
+//   p3     : Penrose thin & fat rhombs (Robinson-triangle deflation, halves paired on their base)
+//   t10p2  : Type 10 convex pentagons (R. James), general shape — wallpaper group p2 (2222)
+//   t10cmm : Type 10 pentagons with δ = 90° (square minus a corner) — cmm (2*22)
 //
 // Tiling.makeBoard({kind, size, seed}) crops a seeded square window and returns a
 // board with adjacency (edge / corner), vertex fans, and "straight line" helpers
@@ -81,6 +83,12 @@ const KINDS = {
         types: { kite: 'Kite', dart: 'Dart' } },
   p3: { name: 'P3', full: 'Penrose P3 — thin & fat rhombs', avgArea: 0.8123,
         types: { fat: 'Fat rhomb', thin: 'Thin rhomb' } },
+  // Type 10 convex-pentagon tilings (periodic). Corners mostly join only three tiles,
+  // so they use their own pawn-capture and knight rules (sparseCorners).
+  t10p2: { name: 'p2 · 2222', full: 'Type 10 pentagons — p2 (2222)', avgArea: 0.85, sparseCorners: true,
+           types: { q1: 'Pentagon (class 1)', q2: 'Pentagon (class 2)', q3: 'Mirrored pentagon (class 3)' } },
+  t10cmm: { name: 'cmm · 2*22', full: 'Type 10 pentagons — cmm (2*22)', avgArea: 0.875, sparseCorners: true,
+            types: { q1: 'Pentagon (class 1)', q2: 'Pentagon (class 2)', q3: 'Pentagon (class 3)' } },
 };
 
 // ── Robinson triangles (P2 / P3) ──────────────────────────────────────────────
@@ -314,6 +322,73 @@ function zhTiles(maxR) {
   return tiles;
 }
 
+// ── Type 10 pentagons (Richard E. James III, 1975) ───────────────────────────
+// Angles E = 90°, A = 180°−δ, B = 90°+δ/2, C = 180°−δ/2, D = δ;
+// sides a = EA = e = DE = 1 = b + d, with b = AB, c = BC, d = CD.
+// δ = 90° is a unit square with one corner cut off: the cmm (2*22) tiling. Any other δ
+// (roughly 55°–125°) gives the p2 (2222) tiling. It is 3-isohedral with six tiles per
+// period, and not edge-to-edge: the mirrored class (q3) has another tile's A and D
+// corners meeting in the middle of both of its long sides.
+function t10Canon(deg) {
+  const dl = deg * D2R;
+  const u1 = { x: Math.cos(dl), y: Math.sin(dl) }, u2 = { x: -Math.sin(dl / 2), y: Math.cos(dl / 2) };
+  const u3 = { x: -Math.sin(dl), y: Math.cos(dl) };
+  // b·u1 + c·u2 + (1−b)·u3 = D − A = (−1, 1)
+  const m00 = u1.x - u3.x, m01 = u2.x, m10 = u1.y - u3.y, m11 = u2.y;
+  const r0 = -1 - u3.x, r1 = 1 - u3.y, det = m00 * m11 - m01 * m10;
+  const b = (r0 * m11 - m01 * r1) / det, c = (m00 * r1 - r0 * m10) / det;
+  const B = { x: 1 + b * u1.x, y: b * u1.y };
+  return [{ x: 0, y: 0 }, { x: 1, y: 0 }, B, add(B, mul(u2, c)), { x: 0, y: 1 }];   // E A B C D
+}
+// One period, reconstructed from the published cmm tiling and checked for every δ:
+// tile k has handedness T10_HAND[k] and class T10_TYPE[k]. Recipe [from, to, vi, vi2, vj, vj2]:
+// tile `to` puts its corner vj on corner vi of tile `from`, with its edge vj→vj2 along the
+// edge vi→vi2 (corners 0..4 = E A B C D). Tiles 6 and 7 are tile 0 shifted by the two
+// lattice vectors.
+const T10_HAND = [-1, -1, 1, -1, -1, 1];
+const T10_TYPE = ['q1', 'q1', 'q3', 'q2', 'q2', 'q3'];
+const T10_STEPS = [[0, 2, 2, 1, 0, 4], [2, 3, 2, 3, 2, 3], [3, 6, 1, 0, 4, 0], [2, 5, 3, 4, 4, 3],
+                   [5, 7, 0, 1, 3, 4], [0, 1, 3, 2, 2, 3], [0, 4, 1, 0, 4, 0]];
+function t10Place(cp, hand, vj, vj2, P, dir) {
+  const M = p => (hand > 0 ? p : { x: p.x, y: -p.y });
+  const w0 = M(cp[vj]), w1 = M(cp[vj2]);
+  const th = Math.atan2(dir.y, dir.x) - Math.atan2(w1.y - w0.y, w1.x - w0.x);
+  const cs = Math.cos(th), sn = Math.sin(th);
+  const R = p => ({ x: cs * p.x - sn * p.y, y: sn * p.x + cs * p.y });
+  const t = sub(P, R(w0));
+  return cp.map(p => add(R(M(p)), t));
+}
+function t10Cell(deg) {
+  const cp = t10Canon(deg), pos = [];
+  pos[0] = t10Place(cp, T10_HAND[0], 0, 1, { x: 0, y: 0 }, { x: 1, y: 0 });
+  for (const [i, j, vi, vi2, vj, vj2] of T10_STEPS)
+    pos[j] = t10Place(cp, T10_HAND[j % 6], vj, vj2, pos[i][vi], sub(pos[i][vi2], pos[i][vi]));
+  return {
+    tiles: pos.slice(0, 6),
+    v1: sub(pos[6][0], pos[0][0]), v2: sub(pos[7][0], pos[0][0]),
+    centre: lerp(pos[0][2], pos[0][3], 0.5),      // a 2-fold rotation centre (middle of edge c)
+  };
+}
+// Tiles whose centroid lies within R of (cx, cy).
+function t10Tiles(deg, cx, cy, R) {
+  const cell = t10Cell(deg), out = [];
+  const det = cell.v1.x * cell.v2.y - cell.v1.y * cell.v2.x;
+  // lattice coordinates of the centre, and a range wide enough to cover the disk
+  const li = ((cx - cell.centre.x) * cell.v2.y - (cy - cell.centre.y) * cell.v2.x) / det;
+  const lj = ((cy - cell.centre.y) * cell.v1.x - (cx - cell.centre.x) * cell.v1.y) / det;
+  const span = Math.ceil((R + 3) / Math.min(Math.abs(det) / Math.hypot(cell.v1.x, cell.v1.y),
+                                             Math.abs(det) / Math.hypot(cell.v2.x, cell.v2.y))) + 1;
+  for (let i = Math.floor(li) - span; i <= Math.ceil(li) + span; i++)
+    for (let j = Math.floor(lj) - span; j <= Math.ceil(lj) + span; j++) {
+      const sh = add(mul(cell.v1, i), mul(cell.v2, j));
+      cell.tiles.forEach((poly, k) => {
+        const pts = poly.map(p => add(p, sh)), c = centroid(pts);
+        if (Math.hypot(c.x - cx, c.y - cy) <= R) out.push({ type: T10_TYPE[k], pts });
+      });
+    }
+  return out;
+}
+
 // ── Board construction ────────────────────────────────────────────────────────
 // Board coordinates: x right, y down, square [0,S]×[0,S]. Every polygon is stored
 // with positive signed area; corner i's interior sector runs (in increasing atan2
@@ -323,17 +398,37 @@ function makeBoard(opts) {
   const N = Math.max(4, Math.min(30, Math.round(opts.size || 10)));
   const seed = String(opts.seed == null ? 'penrose' : opts.seed);
   const rng = rngFromSeed(kind + ':' + seed);
-  const cell = Math.sqrt(KINDS[kind].avgArea);
+  const isT10 = kind === 't10p2' || kind === 't10cmm';
+  // Type 10: the seed picks the corner angle δ (p2 only), one of the four classes of
+  // 2-fold rotation centre to put at the board's middle (so the board is 180°-symmetric:
+  // both armies face identical terrain), and a rotation (quarter turns for cmm, whose
+  // tiles are axis-aligned squares with a corner cut off).
+  let t10 = null;
+  if (isT10) {
+    let deg = 90;
+    if (kind === 't10p2') { const u = rng(); deg = u < 0.5 ? 66 + u * 2 * 18 : 96 + (u - 0.5) * 2 * 18; }
+    const cellT = t10Cell(deg), k = Math.floor(rng() * 4);
+    const c0 = add(cellT.centre, add(mul(cellT.v1, (k & 1) / 2), mul(cellT.v2, (k >> 1) / 2)));
+    t10 = { deg, centre: c0, area: Math.abs(signedArea(cellT.tiles[0])) };
+  }
+  const cell = Math.sqrt(isT10 ? t10.area : KINDS[kind].avgArea);
   const S = N * cell, half = S / 2;
   const diskR = half * Math.SQRT2 + 2.5;
 
   // Seeded window: P2/P3 roam far from the 5-fold centre; ZH stays near its rosette.
-  const offA = rng() * TAU;
-  const offR = kind === 'zh' ? rng() * 0.18 * S : (0.5 + rng() * 2.5) * S + 4;
-  const theta = rng() * TAU;
-  const cx = offR * Math.cos(offA), cy = offR * Math.sin(offA);
+  let cx, cy, theta;
+  if (isT10) {
+    cx = t10.centre.x; cy = t10.centre.y;
+    theta = kind === 't10cmm' ? Math.floor(rng() * 4) * TAU / 4 : rng() * TAU;
+  } else {
+    const offA = rng() * TAU;
+    const offR = kind === 'zh' ? rng() * 0.18 * S : (0.5 + rng() * 2.5) * S + 4;
+    theta = rng() * TAU;
+    cx = offR * Math.cos(offA); cy = offR * Math.sin(offA);
+  }
 
-  let raw = kind === 'zh' ? zhTiles(Math.hypot(cx, cy) + diskR) : robinsonTiles(kind, cx, cy, diskR);
+  let raw = isT10 ? t10Tiles(t10.deg, cx, cy, diskR)
+    : kind === 'zh' ? zhTiles(Math.hypot(cx, cy) + diskR) : robinsonTiles(kind, cx, cy, diskR);
 
   // Rotate / translate into the board square and keep tiles whose centre lies inside.
   const ct = Math.cos(-theta), st = Math.sin(-theta);
@@ -365,6 +460,31 @@ function makeBoard(opts) {
     return id;
   }
   for (const t of tiles) t.v = t.pts.map(vid);
+
+  // T-junctions: a corner lying inside another tile's edge splits that edge, so every
+  // edge is shared by exactly two tiles. The inserted corner is straight (180°) and is
+  // flagged in t.straight (no bishop line starts there).
+  for (const t of tiles) {
+    const pts = [], v = [], straight = [];
+    for (let i = 0; i < t.pts.length; i++) {
+      const p = t.pts[i], q = t.pts[(i + 1) % t.pts.length];
+      pts.push(p); v.push(t.v[i]); straight.push(false);
+      const L = Math.hypot(q.x - p.x, q.y - p.y), mid = [];
+      const gx0 = Math.round(Math.min(p.x, q.x) * 1e4) - 1, gx1 = Math.round(Math.max(p.x, q.x) * 1e4) + 1;
+      const gy0 = Math.round(Math.min(p.y, q.y) * 1e4) - 1, gy1 = Math.round(Math.max(p.y, q.y) * 1e4) + 1;
+      // scan candidate vertices: any vertex of the board within the edge's bounding box
+      for (const w of verts) {
+        const wx = Math.round(w.x * 1e4), wy = Math.round(w.y * 1e4);
+        if (wx < gx0 || wx > gx1 || wy < gy0 || wy > gy1) continue;
+        const s = ((w.x - p.x) * (q.x - p.x) + (w.y - p.y) * (q.y - p.y)) / (L * L);
+        const off = Math.abs((w.x - p.x) * (q.y - p.y) - (w.y - p.y) * (q.x - p.x)) / L;
+        if (s > 1e-6 && s < 1 - 1e-6 && off < 1e-6) mid.push({ s, w });
+      }
+      mid.sort((a, b) => a.s - b.s);
+      for (const { w } of mid) { pts.push({ x: w.x, y: w.y }); v.push(verts.indexOf(w)); straight.push(true); }
+    }
+    t.pts = pts; t.v = v; t.straight = straight;
+  }
 
   // Keep only the largest edge-connected component.
   function edgeMapOf(ts) {
@@ -453,7 +573,7 @@ function makeBoard(opts) {
   const adj = new Map();
   for (const t of tiles) adj.set(t.id, new Set(t.en));
 
-  const board = { kind, N, S, cell, seed, tiles, verts, adj, theta };
+  const board = { kind, N, S, cell, seed, tiles, verts, adj, theta, t10 };
   board.lineCache = new Map();
   return board;
 }
@@ -511,15 +631,39 @@ function acrossCorner(board, cur, vId, dir, ideal) {
 // from the start tile's centre towards the midpoint of edge i or corner i, visiting
 // every tile it crosses. Passing within CORNER_EPS of a corner counts as crossing it.
 const CORNER_EPS = 0.04;
-function rayLine(board, start, exit) {
-  const T = board.tiles, V = board.verts;
-  const s0 = T[start];
+// Where a ray starts and which way it points.
+//  'ray':  from the tile's label point towards the edge's midpoint / the corner.
+//  'perp': straight out of the tile: perpendicular to the edge (from the label point when
+//          that line crosses the edge well inside it, else from the edge's midpoint), or
+//          along the corner's angle bisector. On the cmm board this gives exact rows and
+//          columns that never run along tile edges.
+function rayStart(board, s0, exit, mode) {
+  const unit = v => { const L = Math.hypot(v.x, v.y); return { x: v.x / L, y: v.y / L }; };
+  if (mode === 'perp') {
+    if (exit.k === 'e') {
+      const p = s0.pts[exit.i], q = s0.pts[(exit.i + 1) % s0.n], e = sub(q, p), L = Math.hypot(e.x, e.y);
+      const mid = lerp(p, q, 0.5);
+      let n = unit({ x: e.y, y: -e.x });
+      if ((mid.x - s0.c.x) * n.x + (mid.y - s0.c.y) * n.y < 0) n = mul(n, -1);
+      const s = ((s0.lp.x - p.x) * e.x + (s0.lp.y - p.y) * e.y) / L;   // foot of the label point, along the edge
+      const o = s > 2 * CORNER_EPS && s < L - 2 * CORNER_EPS ? s0.lp : sub(mid, mul(n, 1e-4));
+      return { o, d: n };
+    }
+    const a = s0.pts[exit.i];
+    const u1 = unit(sub(s0.pts[(exit.i + 1) % s0.n], a)), u2 = unit(sub(s0.pts[(exit.i + s0.n - 1) % s0.n], a));
+    const d = unit(mul(add(u1, u2), -1));
+    return { o: sub(a, mul(d, 1e-4)), d };
+  }
   const o = s0.lp;
   let aim;
   if (exit.k === 'e') { const p = s0.pts[exit.i], q = s0.pts[(exit.i + 1) % s0.n]; aim = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }; }
   else aim = s0.pts[exit.i];
   const L = Math.hypot(aim.x - o.x, aim.y - o.y);
-  const d = { x: (aim.x - o.x) / L, y: (aim.y - o.y) / L };
+  return { o, d: { x: (aim.x - o.x) / L, y: (aim.y - o.y) / L } };
+}
+function rayLine(board, start, exit, mode) {
+  const T = board.tiles, V = board.verts;
+  const { o, d } = rayStart(board, T[start], exit, mode);
   const path = [], seen = new Set([start]);
   let cur = start, tFrom = 0;
   for (let step = 0; step < 120; step++) {
@@ -572,15 +716,18 @@ function rayLine(board, start, exit) {
 //   zh: 'through' both — straight through the middle of every tile (exact for pentagons/rhombs)
 //   p2: 'ray' both    — kites/darts have no parallel sides, so lines are ruler-straight rays
 //   p3: rook 'ribbon' (opposite, parallel edges), bishop 'ray'
+//   t10p2 / t10cmm: 'perp' both — straight out through each side / along each corner's bisector
 function lineMode(board, k) {
   if (board.kind === 'p2') return 'ray';
   if (board.kind === 'p3') return k === 'e' ? 'ribbon' : 'ray';
+  if (board.kind === 't10p2' || board.kind === 't10cmm') return 'perp';
   return 'through';
 }
 function lineFrom(board, start, exit) {
   const key = start + ':' + exit.k + exit.i;
   if (board.lineCache.has(key)) return board.lineCache.get(key);
-  if (lineMode(board, exit.k) === 'ray') { const f = rayLine(board, start, exit); board.lineCache.set(key, f); return f; }
+  const mode = lineMode(board, exit.k);
+  if (mode === 'ray' || mode === 'perp') { const f = rayLine(board, start, exit, mode); board.lineCache.set(key, f); return f; }
   const T = board.tiles, V = board.verts;
   const seen = new Set();
   let budget = 400;
@@ -626,6 +773,7 @@ function lineFrom(board, start, exit) {
 function linesOf(board, tileId, kind) {
   const t = board.tiles[tileId], out = [];
   for (let i = 0; i < t.n; i++) {
+    if (kind !== 'edge' && t.straight[i]) continue;   // a T-junction is not a corner of this tile
     const f = lineFrom(board, tileId, { k: kind === 'edge' ? 'e' : 'v', i });
     if (f.length) out.push(f);
   }
@@ -651,12 +799,23 @@ function bfs(board, start, nbOf, maxD) {
 }
 // Knight: exactly 2 king-steps away and exactly 3 edge-steps away (on a square grid
 // that is precisely the 8 knight squares).
+// On tilings where corners almost always join just three tiles (sparseCorners), king
+// steps and edge steps coincide and that rule finds almost nothing, so the knight uses
+// the hexagonal-chess rule instead: tiles exactly 3 edge-steps away that are on none of
+// its own rook or bishop lines. On a square board this rule also gives exactly the 8
+// knight squares; on a hexagonal board it gives Gliński's 12.
 function knightTargets(board, tileId) {
   const t = board.tiles[tileId];
   if (t._kn) return t._kn;
-  const dk = bfs(board, tileId, x => x.kn, 2), de = bfs(board, tileId, x => x.en, 3);
   const res = [];
-  for (const [id, d] of dk) if (d === 2 && de.get(id) === 3) res.push(id);
+  if (KINDS[board.kind].sparseCorners) {
+    const onLine = forestTiles(linesOf(board, tileId, 'edge').flat());
+    forestTiles(linesOf(board, tileId, 'corner').flat(), onLine);
+    for (const [id, d] of bfs(board, tileId, x => x.en, 3)) if (d === 3 && !onLine.has(id)) res.push(id);
+  } else {
+    const dk = bfs(board, tileId, x => x.kn, 2), de = bfs(board, tileId, x => x.en, 3);
+    for (const [id, d] of dk) if (d === 2 && de.get(id) === 3) res.push(id);
+  }
   t._kn = res;
   return res;
 }
@@ -676,9 +835,9 @@ function tileAt(board, x, y) {
 
 const api = {
   PHI, KINDS, rngFromSeed, makeBoard, lineFrom, linesOf, lineMode, forestTiles, acrossCorner,
-  oppositeFeature, knightTargets, bfs, stepAngle, tileAt, centroid, pointInPoly,
+  oppositeFeature, knightTargets, bfs, stepAngle, tileAt, centroid, pointInPoly, rayStart,
   // exposed for tests
-  _robinsonTiles: robinsonTiles, _zhTiles: zhTiles,
+  _robinsonTiles: robinsonTiles, _zhTiles: zhTiles, _t10Cell: t10Cell, _t10Tiles: t10Tiles, _t10Canon: t10Canon,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.Tiling = api;
